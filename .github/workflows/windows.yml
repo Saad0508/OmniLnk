@@ -1,6 +1,9 @@
 name: Build Windows installer
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows.yml', '.github/workflows/macos.yml']
 permissions:
   contents: read
 jobs:
@@ -25,6 +28,7 @@ jobs:
           python -m pip_audit --strict
       - name: Run download regression tests
         run: python installer/test_downloader.py
+      - run: python installer/benchmark_downloader.py
       - name: Restore missing branding assets
         run: python installer/create_assets.py
       - name: Package application
