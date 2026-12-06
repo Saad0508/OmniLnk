@@ -81,7 +81,7 @@ class Graph(QWidget):
 class OmniLnk(QMainWindow):
     def __init__(self):
         super().__init__(); self.setWindowTitle('OmniLnk | Download manager'); self.resize(1060,740); self.setMinimumSize(620,440)
-        self.data=Path(os.getenv('LOCALAPPDATA',str(Path.home())))/'OmniLnk'; self.data.mkdir(parents=True,exist_ok=True)
+        self.data=(Path.home()/'Library'/'Application Support'/'OmniLnk' if sys.platform=='darwin' else Path(os.getenv('LOCALAPPDATA',str(Path.home())))/'OmniLnk'); self.data.mkdir(parents=True,exist_ok=True)
         legacy=self.data.with_name('BondX')
         for name in ('settings.json','history.json'):
             if not (self.data/name).exists() and (legacy/name).is_file():
@@ -271,6 +271,11 @@ class OmniLnk(QMainWindow):
         else:eta=duration((self.total-self.received)/rate)
         self.eta.setText('Remaining: '+eta)
     def sync_taskbar(self):
+        if sys.platform=='darwin':
+            app=QApplication.instance()
+            if hasattr(app,'setBadgeNumber'):
+                app.setBadgeNumber(max(1,min(100,int(100*self.received/self.total))) if self.busy and self.total else 0)
+            return
         if sys.platform!='win32' or not self.isVisible():return
         value=round(min(1,max(0,self.received/max(1,self.total)))*1000) if self.total is not None else 0
         state=(8 if self.pause.is_set() else 1 if self.total is None else 2) if self.busy else 4 if self.taskbar_failed else 0
