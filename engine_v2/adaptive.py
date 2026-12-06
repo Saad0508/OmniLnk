@@ -80,8 +80,8 @@ def download(url, destination, expected_sha256=None, policy=None,
             while cursor < total:
                 best = policy.best
                 candidates = [c for c in policy.candidates() if (best,c) not in attempted]
-                # Prefer scaling up before reducing concurrency.
-                candidates.sort(key=lambda c: (c.workers <= best.workers,c.workers == best.workers))
+                # Try scaling up, then buffer tuning, then scaling down.
+                candidates.sort(key=lambda c: 0 if c.workers > best.workers else 1 if c.workers == best.workers else 2)
                 trial = candidates[0] if candidates else None
                 amount = chunk_size*max(best.workers,trial.workers if trial else best.workers)
                 if trial and total-cursor >= 6*amount:
