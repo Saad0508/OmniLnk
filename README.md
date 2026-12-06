@@ -4,24 +4,25 @@
 
 A multi-network download manager for Windows and macOS, developed by **Saad Siddiqui**.
 
-## Download for Windows
+## Download OmniLnk
 
-[![Download OmniLnk for Windows](https://img.shields.io/badge/Download-OmniLnk%20v1.3.0%20Preview-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47624217448/artifacts/15977231223)
+**Choose your operating system:**
 
-**v1.3.0 Preview · Windows x64 · No Python installation required**
+| Windows | macOS — Apple Silicon | macOS — Intel |
+| :---: | :---: | :---: |
+| [![Download Windows](https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47624217448/artifacts/15977231223) | [![Download Mac ARM](https://img.shields.io/badge/Download-Mac%20M--series-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47635608813/artifacts/15980888939) | [![Download Mac Intel](https://img.shields.io/badge/Download-Mac%20Intel-555555?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47635608813/artifacts/15981623156) |
+| Windows 10/11 x64 | Apple M-series | Intel x86-64 |
+| v1.3.0 Preview · EXE | v1.4.0 Preview · DMG | v1.4.0 Preview · DMG |
 
-The preview build is available as a ZIP from GitHub Actions (GitHub sign-in required; artifact expires March 6, 2027). Extract it to obtain `OmniLnk_Setup.exe` and `SHA256SUMS.txt`.
+No separate Python installation required. GitHub sign-in is required to download these ZIP artifacts; they expire March 6, 2027.
+
+**Windows:** Extract the ZIP, verify SHA256SUMS.txt and run OmniLnk_Setup.exe. Installer is unsigned; review SmartScreen warnings.
+
+**Mac:** Check Apple menu > About This Mac to identify your chip. Extract the ZIP, verify SHA256SUMS.txt, open the DMG and drag OmniLnk into Applications. Both architectures passed CI on macOS 15; minimum OS compatibility and physical multi-network routing remain unverified. No Developer ID signing or notarization; Gatekeeper may block installation.
+
+Windows 7/8/8.1 support is planned, not available. Automated security checks do not guarantee safety.
 
 [Official releases](https://github.com/Saad0508/OmniLnk/releases) · [Security and verification](SECURITY.md)
-
-**Security notice:** This installer is unsigned. Verify the checksum, scan with Microsoft Defender and review SmartScreen warnings before installation. Automated security checks are not a guarantee of safety.
-
-## Download for macOS — v1.4.0 Preview milestone
-
-[![Apple Silicon](https://img.shields.io/badge/Download-Apple%20Silicon-black?style=for-the-badge&logo=apple)](https://github.com/Saad0508/OmniLnk/actions/runs/47635608813/artifacts/15980888939)
-[![Intel Mac](https://img.shields.io/badge/Download-Intel%20Mac-gray?style=for-the-badge&logo=apple)](https://github.com/Saad0508/OmniLnk/actions/runs/47635608813/artifacts/15981623156)
-
-Extract the ZIP, verify SHA256SUMS.txt, open the DMG and drag OmniLnk into Applications. Both architectures passed CI on macOS 15. Minimum supported macOS version and real multi-network routing are unverified. No Developer ID signing or notarization; Gatekeeper may block installation. GitHub sign-in required; artifacts expire March 6, 2027.
 
 ## Version history
 
