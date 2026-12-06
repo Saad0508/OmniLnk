@@ -1,12 +1,12 @@
 [Setup]
 AppId=OmniLnkAlpha
 AppName=OmniLnkAlpha
-AppVersion=2.0.0-alpha.2
+AppVersion=2.0.0-alpha.3
 AppPublisher=Saad Siddiqui
 AppPublisherURL=https://github.com/Saad0508/OmniLnk
 VersionInfoCompany=Saad Siddiqui
 VersionInfoDescription=OmniLnkAlpha Windows Installer
-VersionInfoVersion=2.0.0.2
+VersionInfoVersion=2.0.0.3
 DefaultDirName={localappdata}\Programs\OmniLnkAlpha
 DefaultGroupName=OmniLnkAlpha
 PrivilegesRequired=lowest
