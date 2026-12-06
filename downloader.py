@@ -9,7 +9,7 @@ class Cancelled(Exception): pass
 def pool(ip):
     return urllib3.PoolManager(source_address=(ip, 0), timeout=urllib3.Timeout(connect=8, read=15), retries=False)
 
-def download(url, destination, interfaces, cancel, report, pause=None, workers_per_network=2):
+def download(url, destination, interfaces, cancel, report, pause=None, workers_per_network=2, worker_weights=None):
     if urlsplit(url).scheme not in ('http','https'): raise ValueError('Enter an HTTP or HTTPS link.')
     if not interfaces: raise ValueError('Select at least one network.')
     clients = [pool(ip) for ip in interfaces]
@@ -149,7 +149,7 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                             if stop.is_set(): return
                             if cancel.wait(min(3,.25*2**min(consecutive,4))): return
                 with ThreadPoolExecutor(max_workers=len(clients)*workers) as ex:
-                    futures=[ex.submit(worker,j) for j in range(len(clients)) for _ in range(workers)]
+                    futures=[ex.submit(worker,j) for j in range(len(clients)) for _ in range(max(1,min(workers,int((worker_weights or {}).get(interfaces[j],workers)))))]
                     for f in futures:
                         try: f.result()
                         except Cancelled:
