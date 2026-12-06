@@ -9,7 +9,7 @@ import re
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 from contextlib import contextmanager
 import socket
 import ssl
@@ -26,6 +26,8 @@ def probe_available(url, interfaces):
         with __import__('contextlib').ExitStack() as stack:
             try:
                 response = stack.enter_context(bound_probe(url, interface))
+                if response.status not in (200,206,416):
+                    raise ConnectionError(f'HTTP {response.status}')
                 if response.status in (408,429,500,502,503,504):
                     raise RetryableHTTP(response.status)
             except (OSError, http.HTTPException) as exc:
@@ -36,18 +38,70 @@ def probe_available(url, interfaces):
     raise ConnectionError('No selected adapter could probe: ' + '; '.join(errors))
 
 @contextmanager
-def bound_probe(url, interface):
+def bound_probe(url, interface, ranged=True, hops=0):
     u=urlsplit(url)
     if u.scheme not in ('http','https'): raise ValueError('Invalid scheme')
     conn=(http.HTTPSConnection if u.scheme=='https' else http.HTTPConnection)(u.hostname,u.port,timeout=30)
-    conn._create_connection=interface.connect
+    if interface is not None: conn._create_connection=interface.connect
     try:
-        conn.request('GET',(u.path or '/')+('?' + u.query if u.query else ''),headers={'Range':'bytes=0-0','Accept-Encoding':'identity'})
+        conn.request('GET',(u.path or '/')+('?' + u.query if u.query else ''),headers=({'Range':'bytes=0-0','Accept-Encoding':'identity'} if ranged else {'Accept-Encoding':'identity'}))
         with conn.getresponse() as response:
+            if response.status in (301,302,303,307,308):
+                location=response.headers.get('Location')
+                if not location or hops>=5: raise IOError('Invalid or excessive redirects')
+                next_url=urljoin(url,location)
+                if u.scheme=='https' and urlsplit(next_url).scheme!='https': raise IOError('Unsafe redirect')
+                with bound_probe(next_url,interface,ranged,hops+1) as redirected:
+                    yield redirected
+                return
             response.geturl=lambda: url
             yield response
     finally: conn.close()
 from engine_v2.parallel import request, validate
+
+def single_stream(url,destination,expected,interfaces,checkpoint,on_sample,started):
+    target=Path(destination)
+    errors=[]
+    for interface in interfaces or (None,):
+        checkpoint()
+        try:
+            with tempfile.TemporaryDirectory(dir=target.parent) as d:
+                path=Path(d)/'partial'
+                with bound_probe(url,interface,False) as r:
+                    if r.status!=200: raise ConnectionError(f'HTTP {r.status}: full download rejected')
+                    if r.headers.get('Content-Encoding','identity').lower()!='identity': raise IOError('Unexpected content encoding')
+                    length=r.headers.get('Content-Length')
+                    total=int(length) if length is not None else None
+                    if total is None and not r.chunked and not expected: raise IOError('Unverifiable response length')
+                    digest=hashlib.sha256()
+                    count=0
+                    last=0
+                    window=time.monotonic()
+                    with path.open('wb') as out:
+                        while True:
+                            checkpoint()
+                            data=r.read(262144)
+                            if not data: break
+                            out.write(data)
+                            digest.update(data)
+                            count+=len(data)
+                            elapsed=time.monotonic()-window
+                            if on_sample and elapsed>=1:
+                                on_sample(dict(total=total or 0,bytes=count,bytes_per_second=(count-last)/elapsed,workers=1,buffer=262144,available_ram=available_memory(),adapter_bytes={interface.name:count} if interface else {}))
+                                last=count
+                                window=time.monotonic()
+                        out.flush()
+                        os.fsync(out.fileno())
+                    if total is not None and count!=total: raise IOError('Incomplete response')
+                    actual=digest.hexdigest()
+                    if expected and actual!=expected.lower(): raise ValueError('SHA-256 mismatch')
+                checkpoint()
+                os.replace(path,target)
+                return dict(bytes=count,seconds=time.monotonic()-started,sha256=actual,history=[],adapter_bytes={interface.name:count} if interface else {},mode='single-stream')
+        except InterruptedError: raise
+        except (OSError,http.HTTPException) as exc:
+            errors.append(f'{interface.name if interface else "Default route"}: {exc}')
+    raise ConnectionError('; '.join(errors))
 
 def available_memory():
     if os.name != "nt":
@@ -75,13 +129,17 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
         if cancel is not None and cancel.is_set(): raise InterruptedError('Cancelled')
     checkpoint()
     started=time.monotonic()
-    with (probe_available(url,interfaces) if interfaces else request(url,0,0)) as r:
+    with (probe_available(url,interfaces) if interfaces else bound_probe(url,None)) as r:
         m=re.fullmatch(r"bytes 0-0/([1-9][0-9]*)",r.headers.get("Content-Range",""))
-        if not m: raise IOError("Ranges unsupported")
+        if not m:
+            if r.status not in (200,416): raise IOError(f'HTTP {r.status}: invalid range response')
+            return single_stream(r.geturl(),destination,expected_sha256,interfaces,checkpoint,on_sample,started)
+
         total=int(m[1])
         etag=r.headers.get("ETag")
         if not etag or not re.fullmatch(r'"[^"]*"',etag): etag=None
-        if not etag and not expected_sha256: raise IOError("Validator required")
+        if not etag and not expected_sha256:
+            return single_stream(r.geturl(),destination,expected_sha256,interfaces,checkpoint,on_sample,started)
         validate(r,0,0,total,etag)
         if len(r.read(2))!=1: raise IOError("Invalid probe")
         u=urlsplit(r.geturl())
