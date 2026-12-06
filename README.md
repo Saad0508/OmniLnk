@@ -2,7 +2,7 @@
 
 **Multiple connections. One powerful link.**
 
-A multi-network download manager for Windows, developed by **Saad Siddiqui**.
+A multi-network download manager for Windows and macOS, developed by **Saad Siddiqui**.
 
 ## Download for Windows
 
@@ -16,13 +16,21 @@ The preview build is available as a ZIP from GitHub Actions (GitHub sign-in requ
 
 **Security notice:** This installer is unsigned. Verify the checksum, scan with Microsoft Defender and review SmartScreen warnings before installation. Automated security checks are not a guarantee of safety.
 
+## Download for macOS — v1.4.0 Preview milestone
+
+[![Apple Silicon](https://img.shields.io/badge/Download-Apple%20Silicon-black?style=for-the-badge&logo=apple)](https://github.com/Saad0508/OmniLnk/actions/runs/47635608813/artifacts/15980888939)
+[![Intel Mac](https://img.shields.io/badge/Download-Intel%20Mac-gray?style=for-the-badge&logo=apple)](https://github.com/Saad0508/OmniLnk/actions/runs/47635608813/artifacts/15981623156)
+
+Extract the ZIP, verify SHA256SUMS.txt, open the DMG and drag OmniLnk into Applications. Both architectures passed CI on macOS 15. Minimum supported macOS version and real multi-network routing are unverified. No Developer ID signing or notarization; Gatekeeper may block installation. GitHub sign-in required; artifacts expire March 6, 2027.
+
 ## Version history
 
-**Current version: v1.3.0 Preview** · **10 recorded versions (9 updates since v1.0.0)**
+**Latest milestone: v1.4.0 macOS Preview** · **11 recorded versions (10 updates since v1.0.0)**. Windows installer remains v1.3.0.
 
 | Version | Date (UTC) | Update | Status |
 | --- | --- | --- | --- |
-| [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) | 2026-12-06 | Smart Bandwidth Allocation | Current preview |
+| [v1.4.0](https://github.com/Saad0508/OmniLnk/commit/fccb6870d18ee341a00242abced4115b03b5e08b) | 2026-12-06 | macOS Intel and Apple Silicon preview | Latest milestone |
+| [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) | 2026-12-06 | Smart Bandwidth Allocation | Current Windows installer |
 | [v1.2.3](https://github.com/Saad0508/OmniLnk/commit/3b4a22f91689202e44279f9558c06f00673539bc) | 2026-12-06 | Speed Stability | Previous |
 | [v1.2.2](https://github.com/Saad0508/OmniLnk/commit/6bfc905a359156c83ad281f380c7300b731e81b3) | 2026-12-06 | Taskbar Progress | Previous |
 | [v1.2.1](https://github.com/Saad0508/OmniLnk/commit/9a2794b145602f32ff817dca74dbb3fb53df6ca9) | 2026-12-06 | UI Refinement | Previous |
@@ -33,7 +41,7 @@ The preview build is available as a ZIP from GitHub Actions (GitHub sign-in requ
 | [v1.1.0](https://github.com/Saad0508/OmniLnk/commit/0771b3b00438bbb07c92e7dee13d37a60a046a59) | 2026-12-06 | Adaptive Download Engine | Previous |
 | [v1.0.0](https://github.com/Saad0508/OmniLnk/commit/7f3d4f22d253deee2ec9e6accf82f76191e623e1) | 2026-12-05 | Initial Windows Version | Previous |
 
-[View the full changelog and changes in every version](CHANGELOG.md). Dates refer to installer version commits, not formal release publication. macOS and legacy Windows support are planned, not available yet.
+[View the full changelog and changes in every version](CHANGELOG.md). Dates refer to installer version commits, not formal release publication. macOS preview builds are available; legacy Windows support remains planned.
 
 ## Features
 
@@ -51,6 +59,8 @@ The preview build is available as a ZIP from GitHub Actions (GitHub sign-in requ
 **Preview limitations:** Manual Windows runtime testing is pending. Data Saver, dedicated Failover, real-time priority switching, speed limits, download queue and mini monitor are not yet implemented. Backup priority currently allocates one worker rather than acting as standby.
 
 ## Verification
+
+macOS build #3 (both architectures), Windows build #43 and CodeQL #33 passed. macOS dependency audits, regression tests and offscreen startup checks passed. Physical Mac testing remains pending.
 
 Windows build #35 and CodeQL workflow #25 passed; all 8 regression tests passed. Synthetic mock-link throughput (MB/s): slow 82.65, fast 541.20, combined 356.96. These are local simulated results, not internet speeds; combined throughput was below the fast-only case, so improved real-world aggregation has not been established. Manual Windows benchmarking remains pending.
 
