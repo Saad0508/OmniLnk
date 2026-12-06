@@ -1,4 +1,30 @@
-# OmniLnk Qt edition
+# OmniLnk
+
+**Multiple connections. One powerful link.**
+
+A multi-network download manager for Windows, developed by **Saad Siddiqui**.
+
+## Download for Windows
+
+[![Download OmniLnk for Windows](https://img.shields.io/badge/Download-OmniLnk%20v1.1.3-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47618169614/artifacts/15974600725)
+
+**v1.1.3 · Windows x64 · No Python installation required**
+
+The current build is available as a ZIP from GitHub Actions (GitHub sign-in required; artifact expires March 6, 2027). Extract it to obtain `OmniLnk_Setup.exe` and `SHA256SUMS.txt`.
+
+[Official releases](https://github.com/Saad0508/OmniLnk/releases) · [Security and verification](SECURITY.md)
+
+**Security notice:** This installer is unsigned. Verify the checksum, scan with Microsoft Defender and review SmartScreen warnings before installation. Automated security checks are not a guarantee of safety.
+
+## Features
+
+- Adaptive multi-network HTTP downloads with automatic chunk retries.
+- Live combined and per-network transfer speeds.
+- Download progress, ETA, history and session-only pause/resume.
+- Light and dark themes.
+
+## Technical documentation
+
 Windows desktop downloader with a borderless-card PySide6 frontend. Python 3.10+ recommended.
 
 Install: `python -m pip install -r requirements.txt` then `python main.py`.
