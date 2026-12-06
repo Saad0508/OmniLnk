@@ -6,11 +6,11 @@ A multi-network download manager for Windows, developed by **Saad Siddiqui**.
 
 ## Download for Windows
 
-[![Download OmniLnk for Windows](https://img.shields.io/badge/Download-OmniLnk%20v1.1.3-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47618169614/artifacts/15974600725)
+[![Download OmniLnk for Windows](https://img.shields.io/badge/Download-OmniLnk%20v1.2.0%20Preview-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47619849044/artifacts/15974599741)
 
-**v1.1.3 · Windows x64 · No Python installation required**
+**v1.2.0 Preview · Windows x64 · No Python installation required**
 
-The current build is available as a ZIP from GitHub Actions (GitHub sign-in required; artifact expires March 6, 2027). Extract it to obtain `OmniLnk_Setup.exe` and `SHA256SUMS.txt`.
+The preview build is available as a ZIP from GitHub Actions (GitHub sign-in required; artifact expires March 6, 2027). Extract it to obtain `OmniLnk_Setup.exe` and `SHA256SUMS.txt`.
 
 [Official releases](https://github.com/Saad0508/OmniLnk/releases) · [Security and verification](SECURITY.md)
 
@@ -22,6 +22,10 @@ The current build is available as a ZIP from GitHub Actions (GitHub sign-in requ
 - Live combined and per-network transfer speeds.
 - Download progress, ETA, history and session-only pause/resume.
 - Light and dark themes.
+- Collapsible sidebar, adjustable speed panel and two-column network cards.
+- Saved layout preferences and initial per-network worker priorities.
+
+**Preview limitations:** Manual Windows runtime testing is pending. Data Saver, dedicated Failover, real-time priority switching, speed limits, download queue and mini monitor are not yet implemented. Backup priority currently allocates one worker rather than acting as standby.
 
 ## Technical documentation
 
@@ -29,7 +33,7 @@ Windows desktop downloader with a borderless-card PySide6 frontend. Python 3.10+
 
 Install: `python -m pip install -r requirements.txt` then `python main.py`.
 Extract into a new folder; existing local history and settings are copied from LOCALAPPDATA/BondX to LOCALAPPDATA/OmniLnk when the corresponding new files do not exist. Original files remain intact.
-Overview contains network selection, speed graph, clipboard paste and destination. The transfer panel stays outside the scroll area. Downloads shows history, Networks shows live details, Settings controls theme and connections per network. Test speed uses 10 MB per selected interface. Select a direct HTTP(S) URL and a destination. Pause/resume is session-only; long pauses can time out. Cancel removes temporary parts. The retained downloader uses source-IP binding and HTTP ranges; non-range servers use one connection. Actual physical routing and speed gains depend on Windows and the server. Comparison is approximate. No system-wide bonding. ETA excludes final merging. Network contribution is cumulative payload share. This rebrand has been syntax checked; Qt runtime and Windows icon rendering have not been tested in this environment.
+Overview contains network selection, speed graph, clipboard paste and destination. The transfer panel stays outside the scroll area. Downloads shows history, Networks shows live details, Settings controls theme and connections per network. Test speed uses 10 MB per selected interface. Select a direct HTTP(S) URL and a destination. Pause/resume is session-only; long pauses can time out. Cancel removes temporary parts. The retained downloader uses source-IP binding and HTTP ranges; non-range servers use one connection. Actual physical routing and speed gains depend on Windows and the server. Comparison is approximate. No system-wide bonding. ETA excludes final merging. Network contribution is cumulative payload share. The preview installer build and CodeQL workflow completed successfully; manual Qt runtime and Windows testing remain pending.
 
 Brand assets are in assets/. Launch with Start_OmniLnk.bat or python main.py.
 
