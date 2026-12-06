@@ -25,7 +25,7 @@ def buffer_limit(workers, available):
     return max(65536,min(4194304,available//max(1,workers)//32))
 
 def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
-             buffer=262144,chunk=2*1024*1024,retries=3):
+             buffer=262144,chunk=2*1024*1024,retries=3, adaptive=True, on_sample=None):
     if not 1<=workers<=max_workers<=32 or not 65536<=buffer<=4194304 or chunk<65536 or not 0<=retries<=10:
         raise ValueError("Invalid configuration")
     started=time.monotonic()
@@ -46,6 +46,11 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
     target=Path(destination)
     cursor=done=0
     history=[]
+    counters={}
+    counter_lock=threading.Lock()
+    def transferred():
+        with counter_lock:
+            return sum(counters.values())
     live_buffer=min(buffer,buffer_limit(max_workers,available_memory()))
     def connection():
         if getattr(local,"conn",None) is None:
@@ -78,6 +83,8 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                                     if not n: raise IOError("Short write")
                                     view=view[n:]
                                 remaining-=len(data)
+                                with counter_lock:
+                                    counters[a]=max(counters.get(a,0),b-a+1-remaining)
                             if r.read(1): raise IOError("Oversized range")
                     return b-a+1
                 except (ConnectionError,TimeoutError,http.IncompleteRead,http.RemoteDisconnected,http.CannotSendRequest,http.ResponseNotReady):
@@ -103,28 +110,32 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                         end=min(total,cursor+size)
                         pending.add(pool.submit(transfer,cursor,end-1))
                         cursor=end
-                    finished,pending=wait(pending,return_when=FIRST_COMPLETED)
+                    finished,pending=wait(pending,timeout=max(0.01,2-(time.monotonic()-window)),return_when=FIRST_COMPLETED)
                     for f in finished: done+=f.result()
                     elapsed=time.monotonic()-window
-                    if elapsed>=2 and cursor<total:
-                        speed=(done-last)/elapsed
+                    if elapsed>=2:
+                        current=transferred()
+                        speed=(current-last)/elapsed
                         history.append((workers,chunk,speed,live_buffer))
-                        if trial:
+                        if on_sample:
+                            on_sample(dict(bytes=current,bytes_per_second=speed,workers=workers,buffer=live_buffer,available_ram=available_memory()))
+                        if adaptive and cursor<total and trial:
                             if speed<previous*1.05: workers=previous_workers
                             trial=False
                             cooldown=2
-                        elif cooldown:
+                        elif adaptive and cooldown:
                             cooldown-=1
-                        elif workers<max_workers and total-cursor>=chunk*workers*2 and speed>0:
+                        elif adaptive and workers<max_workers and total-cursor>=chunk*workers*2 and speed>0:
                             previous=speed
                             previous_workers=workers
                             workers=min(max_workers,workers*2)
                             trial=True
                         desired=max(65536,min(4194304,int(speed/max(workers,1)/8)))
-                        live_buffer=min(buffer_limit(max_workers,available_memory()),desired)
-                        chunk=min(8*1024*1024,max(chunk,int(speed/max(workers,1))))
+                        if adaptive:
+                            live_buffer=min(buffer_limit(max_workers,available_memory()),desired)
+                            chunk=min(8*1024*1024,max(chunk,int(speed/max(workers,1))))
                         window=time.monotonic()
-                        last=done
+                        last=current
         finally:
             for conn in connections: conn.close()
         with path.open("r+b") as out:
