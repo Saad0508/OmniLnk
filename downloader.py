@@ -75,6 +75,10 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                 desired = [min(2,n) for n in limits]
                 running = [0]*len(clients)
                 successes = [0]*len(clients)
+                window_bytes = [0]*len(clients)
+                window_start = [time.monotonic()]*len(clients)
+                baseline = [None]*len(clients)
+                direction = [1]*len(clients)
                 cooldown = [0.0]*len(clients)
                 committed = dict.fromkeys(interfaces,0)
                 inflight = {}
@@ -124,10 +128,17 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                                 raise IOError('Server changed file')
                             with open(path,'r+b',buffering=0) as f:
                                 f.seek(a)
+                                last_read=time.monotonic()
                                 while True:
                                     check()
+                                    before=time.monotonic()
                                     chunk=response.read(256*1024)
                                     if not chunk: break
+                                    # Bound prolonged low-rate transfers when other links can help.
+                                    if pause is None or not pause.is_set():
+                                        if len(clients)>1 and n>=256*1024 and before-last_read<1 and time.monotonic()-t>12 and n/max(.01,time.monotonic()-t)<32768 and any(k!=j and rates[k] and rates[k]>131072 for k in range(len(clients))):
+                                            raise IOError('Range stalled below useful throughput')
+                                    last_read=time.monotonic()
                                     n+=len(chunk)
                                     if n>end-a+1: raise IOError('Oversized range')
                                     if f.write(chunk)!=len(chunk): raise IOError('Short disk write')
@@ -152,8 +163,20 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                                     rates[j]=speed if rates[j] is None else .7*rates[j]+.3*speed
                                     consecutive=0
                                     successes[j]+=1
-                                    if successes[j]>=3 and pending:
-                                        desired[j]=min(limits[j],desired[j]+1); successes[j]=0
+                                    window_bytes[j]+=n
+                                    now=time.monotonic()
+                                    elapsed=now-window_start[j]
+                                    if elapsed>=2 and successes[j]>=2 and pending:
+                                        measured=window_bytes[j]/elapsed
+                                        if baseline[j] is not None and measured<baseline[j]*1.05:
+                                            direction[j]=-direction[j]
+                                        baseline[j]=measured
+                                        candidate=desired[j]+direction[j]
+                                        if not 1<=candidate<=limits[j]:
+                                            direction[j]=-direction[j]
+                                            candidate=desired[j]+direction[j]
+                                        desired[j]=max(1,min(limits[j],candidate))
+                                        window_bytes[j]=0; window_start[j]=now; successes[j]=0
                                 elif isinstance(error,Cancelled):
                                     failure.append(error); stop.set()
                                 elif attempt>=max(5,len(clients)*3):
@@ -162,6 +185,7 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                                     pending.appendleft((a,end,attempt+1))
                                     consecutive+=1
                                     successes[j]=0; desired[j]=max(1,desired[j]-1)
+                                    baseline[j]=None; window_bytes[j]=0; window_start[j]=time.monotonic()
                                     cooldown[j]=time.monotonic()+min(3,.25*2**min(consecutive,4))
                                 condition.notify_all()
                         if error is not None:
