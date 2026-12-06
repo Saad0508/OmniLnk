@@ -1,12 +1,18 @@
 # Changelog
 
-All recorded numbered installer milestones, newest first. Dates are UTC commit dates, not formal release dates. Current version: **v1.4.1 Preview** for Windows and macOS. Historical entries describe committed changes, not independently verified runtime support.
+All recorded numbered installer milestones, newest first. Dates are UTC commit dates, not formal release dates. Current version: **v1.4.2 Preview** for Windows and macOS. Historical entries describe committed changes, not independently verified runtime support.
 
 ## Unreleased
 
 Windows 7/8/8.1 support remains planned.
 
-## [v1.4.1](https://github.com/Saad0508/OmniLnk/commit/ceaa5e89313ebc5928d472f1f29c098254761407) — 2026-12-06 (Current preview)
+## [v1.4.2](https://github.com/Saad0508/OmniLnk/commit/6ddce9e53edd7edf1c67bf23b411fa01d5bf819f) — 2026-12-06 (Current preview)
+
+- Removed eager file allocation, bounded pool acquisition waits, added retry status and validated single-stream fallback.
+- Added real loopback HTTP range, non-range, rejection/fallback and 20 GiB metadata cancellation tests.
+- Performance gate #11 passed 14 tests per platform; Windows #50, macOS #6 and CodeQL #59 passed. Physical network testing and original stall reproduction remain pending; no full 20 GiB transfer verified.
+
+## [v1.4.1](https://github.com/Saad0508/OmniLnk/commit/ceaa5e89313ebc5928d472f1f29c098254761407) — 2026-12-06 (Previous preview)
 
 - Persistent HTTP pools, throughput-based concurrency trials, adaptive ranges up to 16 MiB, direct disjoint range writes and throttled progress reporting.
 - Slow-range recovery, independent speed measurement and local adapter counter diagnostic utility.
