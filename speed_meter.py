@@ -16,11 +16,13 @@ class SpeedMeter:
         dt=now-self.last
         if dt<=0:return dict(self.rates)
         delta={ip:max(0,n-self.counts.get(ip,n)) for ip,n in counts.items()}
-        # A rollback invalidates the old measurement window.
-        if any(n<self.counts.get(ip,n) for ip,n in counts.items()):
-            self.reset(now,counts)
-            return {ip:0.0 for ip in counts}
-        if any(delta.values()):self.last_activity=now
+        # Reset only the affected interface after a retry rollback.
+        for ip,n in counts.items():
+            if n<self.counts.get(ip,n):
+                for _,_,d in self.samples: d.pop(ip,None)
+                self.rates[ip]=0.0
+                self.last_activity[ip]=now-self.window
+            elif delta[ip]: self.last_activity[ip]=now
         self.samples.append((self.last,now,delta))
         self.last=now
         self.counts=dict(counts)
