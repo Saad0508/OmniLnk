@@ -1,6 +1,8 @@
 """Adaptive range batches; configuration changes never discard completed ranges."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from http.client import IncompleteRead, RemoteDisconnected
+from urllib.error import HTTPError, URLError
 import os
 from pathlib import Path
 import re
@@ -11,9 +13,11 @@ from engine_v2.parallel import request, validate
 from engine_v2.oape import Policy
 
 def download(url, destination, expected_sha256=None, policy=None,
-             chunk_size=1024*1024, on_batch=None):
+             chunk_size=1024*1024, on_batch=None, retries=3, retry_delay=0.25):
     if urlsplit(url).scheme not in ("http","https") or chunk_size < 65536:
         raise ValueError("Invalid URL or chunk size")
+    if not 0 <= retries <= 10 or retry_delay < 0:
+        raise ValueError('Invalid retry settings')
     policy = policy if policy is not None else Policy()
     started = time.monotonic()
     with request(url,0,0) as response:
@@ -37,7 +41,7 @@ def download(url, destination, expected_sha256=None, policy=None,
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         path = Path(directory)/"partial"
         path.touch()
-        def transfer(first,last,buffer):
+        def transfer_once(first,last,buffer):
             with request(url,first,last,etag) as response, path.open("r+b",buffering=0) as output:
                 validate(response,first,last,total,etag)
                 output.seek(first)
@@ -45,7 +49,7 @@ def download(url, destination, expected_sha256=None, policy=None,
                 while remaining:
                     block = response.read(min(buffer,remaining))
                     if not block:
-                        raise IOError("Truncated range")
+                        raise IncompleteRead(b"", remaining)
                     view = memoryview(block)
                     while view:
                         n = output.write(view)
@@ -55,6 +59,19 @@ def download(url, destination, expected_sha256=None, policy=None,
                     remaining -= len(block)
                 if response.read(1):
                     raise IOError("Oversized range")
+        def transfer(first,last,buffer):
+            for attempt in range(retries+1):
+                try:
+                    return transfer_once(first,last,buffer)
+                except HTTPError as exc:
+                    code = exc.code
+                    exc.close()
+                    if code not in (408,429,500,502,503,504) or attempt == retries:
+                        raise
+                except (URLError, IncompleteRead, RemoteDisconnected, TimeoutError, ConnectionError):
+                    if attempt == retries:
+                        raise
+                time.sleep(min(5,retry_delay*2**attempt))
         with ThreadPoolExecutor(max_workers=policy.max_workers) as pool:
             def batch(config, amount):
                 nonlocal cursor
