@@ -1,5 +1,5 @@
 """Source-bound HTTP downloads with validated ranges and atomic output."""
-import os, re, tempfile, threading, time, shutil, collections
+import os, re, tempfile, threading, time, collections
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 import urllib3
@@ -7,7 +7,7 @@ import urllib3
 class Cancelled(Exception): pass
 
 def pool(ip):
-    return urllib3.PoolManager(source_address=(ip, 0), timeout=urllib3.Timeout(connect=8, read=8), retries=False)
+    return urllib3.PoolManager(source_address=(ip, 0), maxsize=8, block=True, timeout=urllib3.Timeout(connect=8, read=8), retries=False)
 
 def download(url, destination, interfaces, cancel, report, pause=None, workers_per_network=2, worker_weights=None):
     if urlsplit(url).scheme not in ('http','https'): raise ValueError('Enter an HTTP or HTTPS link.')
@@ -79,7 +79,13 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                 committed = dict.fromkeys(interfaces,0)
                 inflight = {}
                 completed = []
-                def publish():
+                last_publish = 0.0
+                with open(result,'wb') as out: out.truncate(size)
+                def publish(force=False):
+                    nonlocal last_publish
+                    now=time.monotonic()
+                    if not force and now-last_publish<.15: return
+                    last_publish=now
                     counts.update(committed)
                     for ip,n in inflight.values(): counts[ip] += n
                     n=sum(counts.values())
@@ -96,13 +102,13 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                                 if cancel.is_set() or stop.is_set(): return
                             if failure or not pending: return
                             a,b,attempt=pending.popleft()
-                            target=int((rates[j] or 1024*1024)*1.5)
-                            target=max(256*1024,min(8*1024*1024,target))
+                            target=int((rates[j] or 1024*1024)*.75)
+                            target=max(256*1024,min(16*1024*1024,target))
                             if b-a+1<16*1024*1024: target=min(target,max(256*1024,(b-a+1)//max(1,sum(desired))))
                             end=min(b,a+target-1)
                             if end<b: pending.appendleft((end+1,b,attempt))
                             active+=1; running[j]+=1
-                        path=os.path.join(tmp,str(a))
+                        path=result
                         response=None
                         n=0
                         t=time.monotonic()
@@ -116,14 +122,15 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                                 raise IOError('Server changed file or rejected a range')
                             if modified and response.headers.get('Last-Modified')!=modified:
                                 raise IOError('Server changed file')
-                            with open(path,'wb') as f:
+                            with open(path,'r+b',buffering=0) as f:
+                                f.seek(a)
                                 while True:
                                     check()
                                     chunk=response.read(256*1024)
                                     if not chunk: break
                                     n+=len(chunk)
                                     if n>end-a+1: raise IOError('Oversized range')
-                                    f.write(chunk)
+                                    if f.write(chunk)!=len(chunk): raise IOError('Short disk write')
                                     with lock:
                                         inflight[a]=(ip,n); publish()
                             if n!=end-a+1: raise IOError('Incomplete range')
@@ -131,7 +138,8 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                             error=exc
                         finally:
                             if response is not None:
-                                response.close(); response.release_conn()
+                                if error is not None: response.close()
+                                response.release_conn()
                             with lock:
                                 inflight.pop(a,None)
                                 if error is None: committed[ip]+=n
@@ -151,7 +159,7 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                                 elif attempt>=max(5,len(clients)*3):
                                     failure.append(error); stop.set()
                                 else:
-                                    pending.append((a,end,attempt+1))
+                                    pending.appendleft((a,end,attempt+1))
                                     consecutive+=1
                                     successes[j]=0; desired[j]=max(1,desired[j]-1)
                                     cooldown[j]=time.monotonic()+min(3,.25*2**min(consecutive,4))
@@ -167,13 +175,12 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                             if not failure: raise
                 if failure: raise failure[0]
                 check()
+                with lock: publish(force=True)
                 offset=0
-                with open(result,'wb') as out:
-                    for a,b in sorted(completed):
-                        check()
-                        if a!=offset: raise IOError('Missing or overlapping range')
-                        with open(os.path.join(tmp,str(a)),'rb') as f: shutil.copyfileobj(f,out,256*1024)
-                        offset=b+1
+                for a,b in sorted(completed):
+                    check()
+                    if a!=offset: raise IOError('Missing or overlapping range')
+                    offset=b+1
                 if offset!=size: raise IOError('Missing range')
                 if os.path.getsize(result)!=size: raise IOError('File size verification failed')
             else:
