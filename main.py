@@ -6,6 +6,7 @@ from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath, QDesktopServices
 from PySide6.QtWidgets import *
 from connection_manager import get_active_ipv4_interfaces
 from downloader import download, pool
+from speed_meter import SpeedMeter
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 
@@ -87,7 +88,7 @@ class OmniLnk(QMainWindow):
                 try: shutil.copy2(legacy/name,self.data/name)
                 except OSError: pass
         self.settings=self.load('settings.json',{}); self.records=self.load('history.json',[]); self.folder=self.settings.get('folder',str(Path.home()/'Downloads')); self.dark=bool(self.settings.get('dark',False)); self.workers=max(1,min(8,int(self.settings.get('workers',2))))
-        self.mode=self.settings.get('mode','Maximum Performance'); self.priorities=self.settings.get('priorities',{}); self.taskbar=TaskbarProgress(); self.taskbar_failed=False; self.events=queue.Queue(); self.cancel=threading.Event(); self.pause=threading.Event(); self.busy=False; self.testing=False; self.rows=[]; self.bench={}; self.counts={}; self.prev={}; self.total=None; self.received=0; self.smooth=None; self.dest=''; self.closing=False
+        self.mode=self.settings.get('mode','Maximum Performance'); self.priorities=self.settings.get('priorities',{}); self.taskbar=TaskbarProgress(); self.taskbar_failed=False; self.events=queue.Queue(); self.cancel=threading.Event(); self.pause=threading.Event(); self.busy=False; self.testing=False; self.rows=[]; self.bench={}; self.counts={}; self.prev={}; self.speed_meter=SpeedMeter(); self.total=None; self.received=0; self.smooth=None; self.dest=''; self.closing=False
         root=QWidget(); self.setCentralWidget(root); outer=QVBoxLayout(root); outer.setContentsMargins(12,10,12,10); outer.setSpacing(8)
         header=QHBoxLayout(); logo=QLabel(); logo.setPixmap(QPixmap(str(ASSETS/'omnilnk.png')).scaled(40,40,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)); header.addWidget(logo); brand=QVBoxLayout(); brand.setSpacing(0); brand.addWidget(self.label('OmniLnk','brand')); brand.addWidget(self.label('Multiple connections. One powerful link.','muted')); header.addLayout(brand); header.addStretch(); self.themebtn=self.button('Switch theme',self.toggle_theme); header.addWidget(self.themebtn); outer.addLayout(header)
         body=QHBoxLayout(); outer.addLayout(body,1); self.sidebar=QWidget(); nav=QVBoxLayout(self.sidebar); nav.setContentsMargins(0,0,0,0); body.addWidget(self.sidebar); self.nav=[]; self.stack=QStackedWidget(); self.nav_titles=['Overview','Downloads','Networks','Settings']; self.nav_icons=['SP_ComputerIcon','SP_ArrowDown','SP_DriveNetIcon','SP_FileDialogDetailedView']; self.sidebar_open=bool(self.settings.get('sidebar_open',True)); self.sidebtn=self.button('☰',self.toggle_sidebar); nav.addWidget(self.sidebtn); self.shortcut=QShortcut(QKeySequence('Ctrl+B'),self); self.shortcut.activated.connect(self.toggle_sidebar); content=QVBoxLayout(); body.addLayout(content,1)
@@ -216,13 +217,13 @@ class OmniLnk(QMainWindow):
         name=os.path.basename(unquote(urlsplit(url).path)) or 'download.bin'; name=''.join(c if c not in '<>:"/\\|?*' and ord(c)>=32 else '_' for c in name)
         dest,_=QFileDialog.getSaveFileName(self,'Save download',os.path.join(self.folder,name))
         if not dest:return
-        self.taskbar_failed=False; self.dest=dest; self.busy=True; self.cancel.clear(); self.pause.clear(); self.started=self.sampletime=time.monotonic(); self.paused_at=None; self.paused_total=0; self.counts=dict.fromkeys(ips,0); self.prev=self.counts.copy(); self.total=None; self.received=0; self.smooth=None; self.graph.values=[0]*60; self.file.setText(os.path.basename(dest)); self.status.setText('Connecting…'); self.progress.setRange(0,0); self.percent.setText('—'); self.eta.setText('Remaining: calculating'); self.elapsed.setText('Elapsed: 0s'); self.detail.setText('0 MB'); self.update_controls(); self.page(0)
+        self.taskbar_failed=False; self.dest=dest; self.busy=True; self.cancel.clear(); self.pause.clear(); self.started=self.sampletime=time.monotonic(); self.paused_at=None; self.paused_total=0; self.counts=dict.fromkeys(ips,0); self.prev=self.counts.copy(); self.speed_meter.reset(self.sampletime,self.counts); self.total=None; self.received=0; self.smooth=None; self.graph.values=[0]*60; self.file.setText(os.path.basename(dest)); self.status.setText('Connecting…'); self.progress.setRange(0,0); self.percent.setText('—'); self.eta.setText('Remaining: calculating'); self.elapsed.setText('Elapsed: 0s'); self.detail.setText('0 MB'); self.update_controls(); self.page(0)
         def work():
             try:download(url,dest,ips,self.cancel,lambda *a:self.events.put(('progress',*a)),self.pause,self.workers,weights); self.events.put(('done',))
             except Exception as e:self.events.put(('error',type(e).__name__))
         threading.Thread(target=work,daemon=True).start()
     def toggle_pause(self):
-        if self.pause.is_set():self.paused_total+=time.monotonic()-self.paused_at; self.paused_at=None; self.pause.clear(); self.pausebtn.setText('Pause'); self.status.setText('Downloading…')
+        if self.pause.is_set():self.paused_total+=time.monotonic()-self.paused_at; self.paused_at=None; self.pause.clear(); self.speed_meter.reset(time.monotonic(),self.counts); self.pausebtn.setText('Pause'); self.status.setText('Downloading…')
         else:self.paused_at=time.monotonic(); self.pause.set(); self.pausebtn.setText('Resume'); self.status.setText('Paused')
     def cancel_download(self):self.cancel.set(); self.pause.clear(); self.status.setText('Cancelling…'); self.update_controls()
     def poll(self):
@@ -254,12 +255,20 @@ class OmniLnk(QMainWindow):
         self.graph.values=(self.graph.values+[total])[-60:]; self.graph.update(); self.update_details()
     def sample(self):
         if not self.busy:return
-        now=time.monotonic(); dt=max(.001,now-self.sampletime); rates={ip:max(0,v-self.prev.get(ip,0))*8/dt/1e6 for ip,v in self.counts.items()}; self.prev=self.counts.copy(); self.sampletime=now; self.live(rates); rate=sum(rates.values())*1e6/8; self.elapsed.setText('Elapsed: '+duration((self.paused_at or now)-self.started-self.paused_total))
-        if self.pause.is_set():eta='Paused'; self.smooth=None
+        now=time.monotonic()
+        if self.pause.is_set():
+            self.speed_meter.reset(now,self.counts)
+            rates={ip:0.0 for ip in self.counts}
+        else:
+            rates=self.speed_meter.update(now,self.counts)
+        self.live(rates)
+        rate=sum(rates.values())*1e6/8
+        self.elapsed.setText('Elapsed: '+duration((self.paused_at or now)-self.started-self.paused_total))
+        if self.pause.is_set():eta='Paused'
         elif self.total is None:eta='Unknown size' if self.received else 'Calculating'
         elif self.received>=self.total:eta='Finalizing'
-        elif not rate:eta='Waiting'; self.smooth=None
-        else:self.smooth=rate if self.smooth is None else .35*rate+.65*self.smooth; eta=duration((self.total-self.received)/self.smooth)
+        elif rate<=0:eta='Waiting'
+        else:eta=duration((self.total-self.received)/rate)
         self.eta.setText('Remaining: '+eta)
     def sync_taskbar(self):
         if sys.platform!='win32' or not self.isVisible():return
