@@ -6,9 +6,9 @@ A multi-network download manager for Windows, developed by **Saad Siddiqui**.
 
 ## Download for Windows
 
-[![Download OmniLnk for Windows](https://img.shields.io/badge/Download-OmniLnk%20v1.2.3%20Preview-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47622901373/artifacts/15976227021)
+[![Download OmniLnk for Windows](https://img.shields.io/badge/Download-OmniLnk%20v1.3.0%20Preview-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47624217448/artifacts/15977231223)
 
-**v1.2.3 Preview · Windows x64 · No Python installation required**
+**v1.3.0 Preview · Windows x64 · No Python installation required**
 
 The preview build is available as a ZIP from GitHub Actions (GitHub sign-in required; artifact expires March 6, 2027). Extract it to obtain `OmniLnk_Setup.exe` and `SHA256SUMS.txt`.
 
@@ -18,7 +18,8 @@ The preview build is available as a ZIP from GitHub Actions (GitHub sign-in requ
 
 ## Features
 
-- Adaptive multi-network HTTP downloads with automatic chunk retries.
+- Adaptive multi-network HTTP downloads with automatic chunk retries, per-interface concurrency adjustment within configured limits, and 256 KB–8 MB range sizing.
+- Separate live speed, session-average throughput, cumulative contribution and throughput-based health indicators.
 - Live combined and per-network transfer speeds.
 - Download progress, ETA, history and session-only pause/resume.
 - Light and dark themes.
@@ -29,6 +30,10 @@ The preview build is available as a ZIP from GitHub Actions (GitHub sign-in requ
 - Refined borderless dropdowns, graphical sidebar icons and priority controls enabled only in Custom Priority mode.
 
 **Preview limitations:** Manual Windows runtime testing is pending. Data Saver, dedicated Failover, real-time priority switching, speed limits, download queue and mini monitor are not yet implemented. Backup priority currently allocates one worker rather than acting as standby.
+
+## Verification
+
+Windows build #35 and CodeQL workflow #25 passed; all 8 regression tests passed. Synthetic mock-link throughput (MB/s): slow 82.65, fast 541.20, combined 356.96. These are local simulated results, not internet speeds; combined throughput was below the fast-only case, so improved real-world aggregation has not been established. Manual Windows benchmarking remains pending.
 
 ## Technical documentation
 
