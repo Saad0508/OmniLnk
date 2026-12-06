@@ -1,7 +1,7 @@
 [Setup]
 AppId=OmniLnk
 AppName=OmniLnk
-AppVersion=1.0.0
+AppVersion=1.1.0
 DefaultDirName={localappdata}\Programs\OmniLnk
 DefaultGroupName=OmniLnk
 PrivilegesRequired=lowest
