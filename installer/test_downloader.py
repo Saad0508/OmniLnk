@@ -112,4 +112,13 @@ class ThroughputBenchmarks(unittest.TestCase):
         self.assertTrue(all(0<=r[0]<=len(DATA) and r[0]==sum(r[3].values()) for r in reports))
         self.assertEqual(reports[-1][0],len(DATA))
 
+class DiagnosticsTests(unittest.TestCase):
+    def test_adapter_delta(self):
+        from network_diagnostics import compare
+        a={'eth':dict(ipv4=['192.0.2.1'],up=True,received=100,sent=0)}
+        b={'eth':dict(ipv4=['192.0.2.1'],up=True,received=1000100,sent=500000)}
+        r=compare(a,b,1)['eth']
+        self.assertEqual(r['receive_mbps'],8)
+        self.assertEqual(r['send_mbps'],4)
+
 if __name__=='__main__': unittest.main()
