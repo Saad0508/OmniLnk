@@ -1,0 +1,20 @@
+name: OAPE2 performance comparison
+on:
+  push:
+    branches: [v2-engine]
+    paths: ['.github/workflows/v2-oape2.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest engine_v2.test_oape2 -v
+      - run: python -m engine_v2.benchmark_oape2
