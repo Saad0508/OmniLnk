@@ -150,9 +150,12 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                             if cancel.wait(min(3,.25*2**min(consecutive,4))): return
                 with ThreadPoolExecutor(max_workers=len(clients)*workers) as ex:
                     futures=[ex.submit(worker,j) for j in range(len(clients)) for _ in range(workers)]
-                    for f in futures: f.result()
-                check()
+                    for f in futures:
+                        try: f.result()
+                        except Cancelled:
+                            if not failure: raise
                 if failure: raise failure[0]
+                check()
                 offset=0
                 with open(result,'wb') as out:
                     for a,b in sorted(completed):
