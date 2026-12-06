@@ -10,9 +10,9 @@ A multi-network download manager for Windows and macOS, developed by **Saad Sidd
 
 | Windows | macOS — Apple Silicon | macOS — Intel |
 | :---: | :---: | :---: |
-| [![Download Windows](https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47638688961/artifacts/15983117113) | [![Download Mac ARM](https://img.shields.io/badge/Download-Mac%20M--series-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47638689035/artifacts/15982683253) | [![Download Mac Intel](https://img.shields.io/badge/Download-Mac%20Intel-555555?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47638689035/artifacts/15983745082) |
+| [![Download Windows](https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47640479523/artifacts/15983838019) | [![Download Mac ARM](https://img.shields.io/badge/Download-Mac%20M--series-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47640479557/artifacts/15983349859) | [![Download Mac Intel](https://img.shields.io/badge/Download-Mac%20Intel-555555?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47640479557/artifacts/15984315569) |
 | Windows 10/11 x64 | Apple M-series | Intel x86-64 |
-| v1.4.1 Preview · EXE | v1.4.1 Preview · DMG | v1.4.1 Preview · DMG |
+| v1.4.2 Preview · EXE | v1.4.2 Preview · DMG | v1.4.2 Preview · DMG |
 
 No separate Python installation required. GitHub sign-in is required to download these ZIP artifacts; they expire March 6, 2027.
 
@@ -26,11 +26,12 @@ Windows 7/8/8.1 support is planned, not available. Automated security checks do 
 
 ## Version history
 
-**Current version: v1.4.1 Preview (Windows and macOS)** · **12 recorded versions (11 updates since v1.0.0)**
+**Current version: v1.4.2 Preview (Windows and macOS)** · **13 recorded versions (12 updates since v1.0.0)**
 
 | Version | Date (UTC) | Update | Status |
 | --- | --- | --- | --- |
-| [v1.4.1](https://github.com/Saad0508/OmniLnk/commit/ceaa5e89313ebc5928d472f1f29c098254761407) | 2026-12-06 | Download Engine Overhaul | Current preview |
+| [v1.4.2](https://github.com/Saad0508/OmniLnk/commit/6ddce9e53edd7edf1c67bf23b411fa01d5bf819f) | 2026-12-06 | Download Reliability Update | Current preview |
+| [v1.4.1](https://github.com/Saad0508/OmniLnk/commit/ceaa5e89313ebc5928d472f1f29c098254761407) | 2026-12-06 | Download Engine Overhaul | Previous |
 | [v1.4.0](https://github.com/Saad0508/OmniLnk/commit/fccb6870d18ee341a00242abced4115b03b5e08b) | 2026-12-06 | macOS Intel and Apple Silicon preview | Previous |
 | [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) | 2026-12-06 | Smart Bandwidth Allocation | Previous |
 | [v1.2.3](https://github.com/Saad0508/OmniLnk/commit/3b4a22f91689202e44279f9558c06f00673539bc) | 2026-12-06 | Speed Stability | Previous |
@@ -61,6 +62,8 @@ Windows 7/8/8.1 support is planned, not available. Automated security checks do 
 **Preview limitations:** Manual Windows runtime testing is pending. Data Saver, dedicated Failover, real-time priority switching, speed limits, download queue and mini monitor are not yet implemented. Backup priority currently allocates one worker rather than acting as standby.
 
 ## Verification
+
+v1.4.2 Windows #50, macOS #6 and CodeQL #59 passed on the same packaging commit. Performance gate #11 passed 10 regression and 4 loopback HTTP tests per platform, including 20 GiB metadata cancellation and rejected-range fallback. Median fast-only / combined MB/s: Windows 5.742 / 7.017; Intel Mac 4.073 / 4.713; Apple Silicon 4.319 / 5.412. Original real-world stall remains unverified; no full 20 GiB transfer tested.
 
 v1.4.1 Windows #48, macOS #4 and CodeQL #50 passed on the same packaging commit. Performance gate #7 on the engine commit passed 10 tests per platform. Median controlled throughput (fast-only / combined MB/s): Windows 5.622 / 7.064; Intel Mac 4.846 / 6.213; Apple Silicon 4.459 / 5.694. Simulated aggregate limit 8 MB/s; efficiency 88.3%, 77.7%, 71.2% respectively. These are not physical network measurements. Unthrottled mock benchmarks still showed regressions on Windows and Apple Silicon. Adapter diagnostics include background traffic; physical routing remains unverified.
 
