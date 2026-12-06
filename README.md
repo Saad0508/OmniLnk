@@ -10,9 +10,9 @@ A multi-network download manager for Windows and macOS, developed by **Saad Sidd
 
 | Windows | macOS — Apple Silicon | macOS — Intel |
 | :---: | :---: | :---: |
-| [![Download Windows](https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47624217448/artifacts/15977231223) | [![Download Mac ARM](https://img.shields.io/badge/Download-Mac%20M--series-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47635608813/artifacts/15980888939) | [![Download Mac Intel](https://img.shields.io/badge/Download-Mac%20Intel-555555?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47635608813/artifacts/15981623156) |
+| [![Download Windows](https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47638688961/artifacts/15983117113) | [![Download Mac ARM](https://img.shields.io/badge/Download-Mac%20M--series-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47638689035/artifacts/15982683253) | [![Download Mac Intel](https://img.shields.io/badge/Download-Mac%20Intel-555555?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47638689035/artifacts/15983745082) |
 | Windows 10/11 x64 | Apple M-series | Intel x86-64 |
-| v1.3.0 Preview · EXE | v1.4.0 Preview · DMG | v1.4.0 Preview · DMG |
+| v1.4.1 Preview · EXE | v1.4.1 Preview · DMG | v1.4.1 Preview · DMG |
 
 No separate Python installation required. GitHub sign-in is required to download these ZIP artifacts; they expire March 6, 2027.
 
@@ -26,12 +26,13 @@ Windows 7/8/8.1 support is planned, not available. Automated security checks do 
 
 ## Version history
 
-**Latest milestone: v1.4.0 macOS Preview** · **11 recorded versions (10 updates since v1.0.0)**. Windows installer remains v1.3.0.
+**Current version: v1.4.1 Preview (Windows and macOS)** · **12 recorded versions (11 updates since v1.0.0)**
 
 | Version | Date (UTC) | Update | Status |
 | --- | --- | --- | --- |
-| [v1.4.0](https://github.com/Saad0508/OmniLnk/commit/fccb6870d18ee341a00242abced4115b03b5e08b) | 2026-12-06 | macOS Intel and Apple Silicon preview | Latest milestone |
-| [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) | 2026-12-06 | Smart Bandwidth Allocation | Current Windows installer |
+| [v1.4.1](https://github.com/Saad0508/OmniLnk/commit/ceaa5e89313ebc5928d472f1f29c098254761407) | 2026-12-06 | Download Engine Overhaul | Current preview |
+| [v1.4.0](https://github.com/Saad0508/OmniLnk/commit/fccb6870d18ee341a00242abced4115b03b5e08b) | 2026-12-06 | macOS Intel and Apple Silicon preview | Previous |
+| [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) | 2026-12-06 | Smart Bandwidth Allocation | Previous |
 | [v1.2.3](https://github.com/Saad0508/OmniLnk/commit/3b4a22f91689202e44279f9558c06f00673539bc) | 2026-12-06 | Speed Stability | Previous |
 | [v1.2.2](https://github.com/Saad0508/OmniLnk/commit/6bfc905a359156c83ad281f380c7300b731e81b3) | 2026-12-06 | Taskbar Progress | Previous |
 | [v1.2.1](https://github.com/Saad0508/OmniLnk/commit/9a2794b145602f32ff817dca74dbb3fb53df6ca9) | 2026-12-06 | UI Refinement | Previous |
@@ -46,7 +47,7 @@ Windows 7/8/8.1 support is planned, not available. Automated security checks do 
 
 ## Features
 
-- Adaptive multi-network HTTP downloads with automatic chunk retries, per-interface concurrency adjustment within configured limits, and 256 KB–8 MB range sizing.
+- Adaptive multi-network HTTP downloads with automatic chunk retries, per-interface concurrency adjustment within configured limits, and 256 KiB–16 MiB range sizing, persistent pools and direct range writes.
 - Separate live speed, session-average throughput, cumulative contribution and throughput-based health indicators.
 - Live combined and per-network transfer speeds.
 - Download progress, ETA, history and session-only pause/resume.
@@ -61,17 +62,19 @@ Windows 7/8/8.1 support is planned, not available. Automated security checks do 
 
 ## Verification
 
+v1.4.1 Windows #48, macOS #4 and CodeQL #50 passed on the same packaging commit. Performance gate #7 on the engine commit passed 10 tests per platform. Median controlled throughput (fast-only / combined MB/s): Windows 5.622 / 7.064; Intel Mac 4.846 / 6.213; Apple Silicon 4.459 / 5.694. Simulated aggregate limit 8 MB/s; efficiency 88.3%, 77.7%, 71.2% respectively. These are not physical network measurements. Unthrottled mock benchmarks still showed regressions on Windows and Apple Silicon. Adapter diagnostics include background traffic; physical routing remains unverified.
+
 macOS build #3 (both architectures), Windows build #43 and CodeQL #33 passed. macOS dependency audits, regression tests and offscreen startup checks passed. Physical Mac testing remains pending.
 
 Windows build #35 and CodeQL workflow #25 passed; all 8 regression tests passed. Synthetic mock-link throughput (MB/s): slow 82.65, fast 541.20, combined 356.96. These are local simulated results, not internet speeds; combined throughput was below the fast-only case, so improved real-world aggregation has not been established. Manual Windows benchmarking remains pending.
 
 ## Technical documentation
 
-Windows desktop downloader with a borderless-card PySide6 frontend. Python 3.10+ recommended.
+Windows and macOS desktop downloader with a borderless-card PySide6 frontend. Python 3.10+ recommended.
 
 Install: `python -m pip install -r requirements.txt` then `python main.py`.
 Extract into a new folder; existing local history and settings are copied from LOCALAPPDATA/BondX to LOCALAPPDATA/OmniLnk when the corresponding new files do not exist. Original files remain intact.
-Overview contains network selection, speed graph, clipboard paste and destination. The transfer panel stays outside the scroll area. Downloads shows history, Networks shows live details, Settings controls theme and connections per network. Test speed uses 10 MB per selected interface. Select a direct HTTP(S) URL and a destination. Pause/resume is session-only; long pauses can time out. Cancel removes temporary parts. The retained downloader uses source-IP binding and HTTP ranges; non-range servers use one connection. Actual physical routing and speed gains depend on Windows and the server. Comparison is approximate. No system-wide bonding. ETA excludes final merging. Network contribution is cumulative payload share. The preview installer build and CodeQL workflow completed successfully; manual Qt runtime and Windows testing remain pending.
+Overview contains network selection, speed graph, clipboard paste and destination. The transfer panel stays outside the scroll area. Downloads shows history, Networks shows live details, Settings controls theme and connections per network. Test speed uses 10 MB per selected interface. Select a direct HTTP(S) URL and a destination. Pause/resume is session-only; long pauses can time out. Cancel removes temporary parts. The retained downloader uses source-IP binding and HTTP ranges; non-range servers use one connection. Actual physical routing and speed gains depend on Windows and the server. Comparison is approximate. No system-wide bonding. Range downloads write directly to a temporary output file without final merging. Network contribution is cumulative payload share. The preview installer build and CodeQL workflow completed successfully; manual Qt runtime and Windows testing remain pending.
 
 Brand assets are in assets/. Launch with Start_OmniLnk.bat or python main.py.
 
