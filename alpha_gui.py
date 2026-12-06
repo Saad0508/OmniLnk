@@ -37,12 +37,12 @@ class Alpha(OmniLnk):
         def sample(s):
             counts={i.address:s['adapter_bytes'].get(i.name,0) for i in adapters}
             self.events.put(('progress',s['bytes'],s['total'],0,counts))
-            self.events.put(('transfer_status',f"OAPE2 · {s['workers']} workers · {s['buffer']//1024} KiB buffer"))
+            self.events.put(('transfer_status',f"{'Compatibility mode' if s['workers']==1 else 'OAPE2'} · {s['workers']} workers · {s['buffer']//1024} KiB buffer"))
         result=download(url,dest,self.expected,workers=workers,max_workers=maximum,interfaces=adapters,on_sample=sample,cancel=self.cancel,pause=self.pause)
         self.events.put(('progress',result['bytes'],result['bytes'],0,{i.address:result['adapter_bytes'].get(i.name,0) for i in adapters}))
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("OmniLnk 2.0 Alpha 2")
+        self.setWindowTitle("OmniLnk 2.0 Alpha 3")
         self.modebox.clear()
         self.modebox.addItems(["Intelligent Performance", "Extreme Performance", "Efficiency Mode"])
         self.modebox.setCurrentIndex(0)
@@ -52,10 +52,10 @@ class Alpha(OmniLnk):
         self.hardware = self.label("Hardware monitoring", "muted")
         self.hero.addWidget(self.hardware)
         self.expected = None
-        self.checksum_action = self.menuBar().addAction('Optional SHA-256')
+        self.checksum_action = self.menuBar().addMenu('Advanced').addAction('Expected SHA-256…')
         self.checksum_action.triggered.connect(self.set_checksum)
     def set_checksum(self):
-        value, ok = QInputDialog.getText(self, "File integrity", "Expected SHA-256 (optional if server has strong ETag):")
+        value, ok = QInputDialog.getText(self, "File integrity", "Expected SHA-256 (optional; blank clears it):")
         if not ok: return
         value = value.strip()
         if value and not re.fullmatch(r"[0-9a-fA-F]{64}", value):
