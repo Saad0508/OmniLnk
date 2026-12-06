@@ -16,3 +16,4 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest engine_v2.test_baseline engine_v2.test_parallel -v
       - run: python -m engine_v2.benchmark
+      - run: python -m engine_v2.benchmark_controlled
