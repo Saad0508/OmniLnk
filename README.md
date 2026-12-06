@@ -16,6 +16,25 @@ The preview build is available as a ZIP from GitHub Actions (GitHub sign-in requ
 
 **Security notice:** This installer is unsigned. Verify the checksum, scan with Microsoft Defender and review SmartScreen warnings before installation. Automated security checks are not a guarantee of safety.
 
+## Version history
+
+**Current version: v1.3.0 Preview** · **10 recorded versions (9 updates since v1.0.0)**
+
+| Version | Date (UTC) | Update | Status |
+| --- | --- | --- | --- |
+| [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) | 2026-12-06 | Smart Bandwidth Allocation | Current preview |
+| [v1.2.3](https://github.com/Saad0508/OmniLnk/commit/3b4a22f91689202e44279f9558c06f00673539bc) | 2026-12-06 | Speed Stability | Previous |
+| [v1.2.2](https://github.com/Saad0508/OmniLnk/commit/6bfc905a359156c83ad281f380c7300b731e81b3) | 2026-12-06 | Taskbar Progress | Previous |
+| [v1.2.1](https://github.com/Saad0508/OmniLnk/commit/9a2794b145602f32ff817dca74dbb3fb53df6ca9) | 2026-12-06 | UI Refinement | Previous |
+| [v1.2.0](https://github.com/Saad0508/OmniLnk/commit/d968c116542ea7919c86ba49c4cc0f88438e3a15) | 2026-12-06 | Modular Dashboard | Previous |
+| [v1.1.3](https://github.com/Saad0508/OmniLnk/commit/2e41f824d8f3fa8c4da24018d9d74ccae1d37e06) | 2026-12-06 | Publisher Metadata | Previous |
+| [v1.1.2](https://github.com/Saad0508/OmniLnk/commit/622cc5f19efbe3aeec0ba2d9a0f585a2d1c73dce) | 2026-12-06 | Security & Build Verification | Previous |
+| [v1.1.1](https://github.com/Saad0508/OmniLnk/commit/a915eed49c2b1001d8c1e26eeff4f81778b133a0) | 2026-12-06 | Live Dashboard | Previous |
+| [v1.1.0](https://github.com/Saad0508/OmniLnk/commit/0771b3b00438bbb07c92e7dee13d37a60a046a59) | 2026-12-06 | Adaptive Download Engine | Previous |
+| [v1.0.0](https://github.com/Saad0508/OmniLnk/commit/7f3d4f22d253deee2ec9e6accf82f76191e623e1) | 2026-12-05 | Initial Windows Version | Previous |
+
+[View the full changelog and changes in every version](CHANGELOG.md). Dates refer to installer version commits, not formal release publication. macOS and legacy Windows support are planned, not available yet.
+
 ## Features
 
 - Adaptive multi-network HTTP downloads with automatic chunk retries, per-interface concurrency adjustment within configured limits, and 256 KB–8 MB range sizing.
