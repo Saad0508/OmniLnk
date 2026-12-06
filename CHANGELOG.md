@@ -4,7 +4,12 @@ All recorded numbered installer milestones, newest first. Dates are UTC commit d
 
 ## Unreleased
 
-No new version published. macOS and Windows 7/8/8.1 compatibility are proposed future work, not current support.
+### Planned v1.4.0 — macOS preview
+
+- Added macOS application data directory and optional Dock badge.
+- Added native Intel and Apple Silicon CI packaging, regression tests, startup smoke tests and DMG checksums.
+- macOS builds and real multi-interface routing remain unverified; Windows 7/8/8.1 support remains planned.
+- Current downloadable version remains v1.3.0 Preview until verification.
 
 ## [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) — 2026-12-06 (Current preview)
 
