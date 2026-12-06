@@ -23,7 +23,7 @@ class Alpha(OmniLnk):
         def sample(s):
             counts={i.address:s['adapter_bytes'].get(i.name,0) for i in adapters}
             self.events.put(('progress',s['bytes'],s['total'],0,counts))
-            self.events.put(('transfer_status',f\"OAPE2 · {s['workers']} workers · {s['buffer']//1024} KiB buffer\"))
+            self.events.put(('transfer_status',f"OAPE2 · {s['workers']} workers · {s['buffer']//1024} KiB buffer"))
         result=download(url,dest,self.expected,workers=workers,max_workers=maximum,interfaces=adapters,on_sample=sample,cancel=self.cancel,pause=self.pause)
         self.events.put(('progress',result['bytes'],result['bytes'],0,{i.address:result['adapter_bytes'].get(i.name,0) for i in adapters}))
     def __init__(self):
