@@ -1,10 +1,17 @@
 # Changelog
 
-All recorded numbered installer milestones, newest first. Dates are UTC commit dates, not formal release dates. Latest milestone: **v1.4.0 macOS Preview**; Windows installer remains **v1.3.0 Preview**. Historical entries describe committed changes, not independently verified runtime support.
+All recorded numbered installer milestones, newest first. Dates are UTC commit dates, not formal release dates. Current version: **v1.4.1 Preview** for Windows and macOS. Historical entries describe committed changes, not independently verified runtime support.
 
 ## Unreleased
 
 Windows 7/8/8.1 support remains planned.
+
+## [v1.4.1](https://github.com/Saad0508/OmniLnk/commit/ceaa5e89313ebc5928d472f1f29c098254761407) — 2026-12-06 (Current preview)
+
+- Persistent HTTP pools, throughput-based concurrency trials, adaptive ranges up to 16 MiB, direct disjoint range writes and throttled progress reporting.
+- Slow-range recovery, independent speed measurement and local adapter counter diagnostic utility.
+- Controlled benchmark gate passed on all three platforms, with 10 regression tests each. Windows combined 7.064 MB/s versus 5.622 fast-only; Intel 6.213 versus 4.846; Apple Silicon 5.694 versus 4.459. Simulated maximum 8 MB/s. Older unthrottled mock results remain mixed.
+- Windows #48, macOS #4 and CodeQL #50 passed. Physical network testing, signing and notarization remain pending.
 
 ## [v1.4.0](https://github.com/Saad0508/OmniLnk/commit/fccb6870d18ee341a00242abced4115b03b5e08b) — 2026-12-06 (macOS preview milestone)
 
@@ -12,7 +19,7 @@ Windows 7/8/8.1 support remains planned.
 - Corrected Intel Python architecture identifier and upgraded certifi before strict audit.
 - Both macOS jobs, Windows #43 and CodeQL #33 passed. Real-world routing and minimum OS version remain unverified; no Developer ID notarization. Windows installer version remains v1.3.0; macOS milestone label is documentation, not verified embedded bundle version.
 
-## [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) — 2026-12-06 (Current Windows preview)
+## [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) — 2026-12-06 (Previous Windows preview)
 
 **Smart Bandwidth Allocation**
 
