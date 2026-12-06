@@ -55,3 +55,11 @@ class PooledRecoveryTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join()
+
+class MemoryBudgetTests(unittest.TestCase):
+    def test_buffer_limits(self):
+        from engine_v2.oape2 import buffer_limit, available_memory
+        self.assertEqual(buffer_limit(16,32*1024*1024),65536)
+        self.assertEqual(buffer_limit(16,512*1024*1024),1048576)
+        self.assertEqual(buffer_limit(16,8*1024**3),4194304)
+        self.assertGreater(available_memory(),0)
