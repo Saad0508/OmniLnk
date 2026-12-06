@@ -12,6 +12,20 @@ from engine_v2.oape2 import download
 from engine_v2.windows_transport import Interface
 
 class Alpha(OmniLnk):
+    data_name = 'OmniLnk Alpha'
+    def run_transfer(self,url,dest,ips,weights):
+        selected=[n for n,b,_,_ in self.rows if n['ip'] in ips]
+        adapters=[Interface(n['name'],socket.if_nametoindex(n['name']),n['ip']) for n in selected]
+        if len({i.name for i in adapters}) != len(adapters): raise ValueError('Select one IPv4 address per adapter')
+        mode=self.mode
+        workers, maximum = {'Extreme Performance':(16,32),'Efficiency Mode':(2,4)}.get(mode,(4,16))
+        workers=max(workers,len(adapters)); maximum=max(maximum,workers)
+        def sample(s):
+            counts={i.address:s['adapter_bytes'].get(i.name,0) for i in adapters}
+            self.events.put(('progress',s['bytes'],s['total'],0,counts))
+            self.events.put(('transfer_status',f\"OAPE2 · {s['workers']} workers · {s['buffer']//1024} KiB buffer\"))
+        result=download(url,dest,self.expected,workers=workers,max_workers=maximum,interfaces=adapters,on_sample=sample,cancel=self.cancel,pause=self.pause)
+        self.events.put(('progress',result['bytes'],result['bytes'],0,{i.address:result['adapter_bytes'].get(i.name,0) for i in adapters}))
     def __init__(self):
         super().__init__()
         self.setWindowTitle("OmniLnk 2.0 Alpha")
@@ -39,6 +53,7 @@ class Alpha(OmniLnk):
         self.testbtn.setEnabled(False)
     def sample(self):
         super().sample()
+        if not hasattr(self,'hardware'): return
         self.hardware.setText(f"System CPU {psutil.cpu_percent():.0f}% | RAM {psutil.virtual_memory().percent:.0f}% | Free disk {psutil.disk_usage(self.folder if os.path.isdir(self.folder) else str(Path.home())).free/1e9:.1f} GB")
     def live(self, rates):
         super().live(rates)
