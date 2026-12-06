@@ -73,6 +73,15 @@ class SpeedTests(unittest.TestCase):
         m.reset(3,{'a':500000})
         self.assertEqual(m.update(4,{'a':500000})['a'],0)
         self.assertGreater(m.update(5,{'a':1500000})['a'],0)
+    def test_independent_stall_and_rollback(self):
+        m=SpeedMeter(); m.reset(0,{'a':0,'b':0})
+        m.update(1,{'a':1000000,'b':1000000})
+        r=m.update(2,{'a':500000,'b':2000000})
+        self.assertEqual(r['a'],0)
+        self.assertAlmostEqual(r['b'],8)
+        r=m.update(4,{'a':500000,'b':4000000})
+        self.assertEqual(r['a'],0)
+        self.assertAlmostEqual(r['b'],8)
     def test_irregular_intervals(self):
         m=SpeedMeter(); m.reset(0,{'a':0})
         for t in [.125,.5,1.125,2.75,4.0]:
