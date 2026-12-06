@@ -1,5 +1,5 @@
 """Source-bound HTTP downloads with validated ranges and atomic output."""
-import os, re, tempfile, threading, time, collections
+import os, re, tempfile, threading, time, collections, logging
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 import urllib3
@@ -9,7 +9,10 @@ class Cancelled(Exception): pass
 def pool(ip):
     return urllib3.PoolManager(source_address=(ip, 0), maxsize=8, block=True, timeout=urllib3.Timeout(connect=8, read=8), retries=False)
 
-def download(url, destination, interfaces, cancel, report, pause=None, workers_per_network=2, worker_weights=None):
+def download(url, destination, interfaces, cancel, report, pause=None, workers_per_network=2, worker_weights=None, status=None):
+    def notify(message):
+        logging.getLogger(__name__).warning(message)
+        if status: status(message)
     if urlsplit(url).scheme not in ('http','https'): raise ValueError('Enter an HTTP or HTTPS link.')
     if not interfaces: raise ValueError('Select at least one network.')
     clients = [pool(ip) for ip in interfaces]
@@ -37,7 +40,7 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
         probe = None
         for j, client in enumerate(clients):
             try:
-                probe = client.request('GET',url,headers={**headers,'Range':'bytes=0-0'},preload_content=False,redirect=False)
+                probe = client.request('GET',url,headers={**headers,'Range':'bytes=0-0'},preload_content=False,redirect=False,pool_timeout=5)
                 if probe.status in (200,206,301,302,303,307,308): break
                 probe.close(); probe.release_conn(); probe = None
             except (OSError, urllib3.exceptions.HTTPError): continue
@@ -50,7 +53,7 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
             if not target: raise IOError('Invalid redirect')
             url = urljoin(url,target)
             if urlsplit(url).scheme not in ('http','https'): raise ValueError('Unsupported redirect')
-            probe = clients[j].request('GET',url,headers={**headers,'Range':'bytes=0-0'},preload_content=False,redirect=False)
+            probe = clients[j].request('GET',url,headers={**headers,'Range':'bytes=0-0'},preload_content=False,redirect=False,pool_timeout=5)
         with tempfile.TemporaryDirectory(prefix='.bondx-',dir=os.path.dirname(os.path.abspath(destination))) as tmp:
             result = os.path.join(tmp,'complete')
             if probe.status == 200:
@@ -84,7 +87,7 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                 inflight = {}
                 completed = []
                 last_publish = 0.0
-                with open(result,'wb') as out: out.truncate(size)
+                with open(result,'wb'): pass
                 def publish(force=False):
                     nonlocal last_publish
                     now=time.monotonic()
@@ -121,9 +124,9 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                             h={**headers,'Range':f'bytes={a}-{end}'}
                             if etag and not etag.startswith('W/'): h['If-Match']=etag
                             elif modified: h['If-Unmodified-Since']=modified
-                            response=clients[j].request('GET',url,headers=h,preload_content=False,redirect=False)
+                            response=clients[j].request('GET',url,headers=h,preload_content=False,redirect=False,pool_timeout=5)
                             if response.status!=206 or response.headers.get('Content-Range')!=f'bytes {a}-{end}/{size}' or (etag and response.headers.get('ETag')!=etag):
-                                raise IOError('Server changed file or rejected a range')
+                                raise IOError(f'Range rejected or representation changed (HTTP {response.status})')
                             if modified and response.headers.get('Last-Modified')!=modified:
                                 raise IOError('Server changed file')
                             with open(path,'r+b',buffering=0) as f:
@@ -147,6 +150,7 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                             if n!=end-a+1: raise IOError('Incomplete range')
                         except Exception as exc:
                             error=exc
+                            if not isinstance(exc,Cancelled): notify(f'Range retry on interface {j+1}: {type(exc).__name__}' + (f' (HTTP {response.status})' if response is not None else ''))
                         finally:
                             if response is not None:
                                 if error is not None: response.close()
@@ -197,7 +201,18 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                         try: f.result()
                         except Cancelled:
                             if not failure: raise
-                if failure: raise failure[0]
+                if failure:
+                    if cancel.is_set() or isinstance(failure[0],Cancelled): raise Cancelled('Download cancelled')
+                    if not isinstance(failure[0],(urllib3.exceptions.HTTPError, IOError)) or isinstance(failure[0],OSError) and failure[0].errno is not None: raise failure[0]
+                    notify('Parallel transfer failed; restarting on one connection')
+                    stop.clear()
+                    for k in counts: counts[k]=0
+                    report(0,size,0,dict(counts))
+                    response=clients[j].request('GET',url,headers=headers,preload_content=False,redirect=False,pool_timeout=5)
+                    if response.status!=200 or response.headers.get('Content-Length')!=str(size) or (etag and response.headers.get('ETag')!=etag) or (modified and response.headers.get('Last-Modified')!=modified):
+                        response.close(); response.release_conn(); raise IOError('Single connection fallback rejected or file changed')
+                    consume(response,result,interfaces[j],size,size)
+                    check(); os.replace(result,destination); return
                 check()
                 with lock: publish(force=True)
                 offset=0
