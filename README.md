@@ -6,9 +6,9 @@ A multi-network download manager for Windows, developed by **Saad Siddiqui**.
 
 ## Download for Windows
 
-[![Download OmniLnk for Windows](https://img.shields.io/badge/Download-OmniLnk%20v1.2.1%20Preview-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47620632488/artifacts/15975133131)
+[![Download OmniLnk for Windows](https://img.shields.io/badge/Download-OmniLnk%20v1.2.2%20Preview-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Saad0508/OmniLnk/actions/runs/47621687771/artifacts/15975154187)
 
-**v1.2.1 Preview · Windows x64 · No Python installation required**
+**v1.2.2 Preview · Windows x64 · No Python installation required**
 
 The preview build is available as a ZIP from GitHub Actions (GitHub sign-in required; artifact expires March 6, 2027). Extract it to obtain `OmniLnk_Setup.exe` and `SHA256SUMS.txt`.
 
@@ -24,6 +24,7 @@ The preview build is available as a ZIP from GitHub Actions (GitHub sign-in requ
 - Light and dark themes.
 - Collapsible sidebar, adjustable speed panel and two-column network cards.
 - Saved layout preferences and initial per-network worker priorities.
+- Native Windows taskbar progress for downloading, paused, failed and unknown-size transfers; clears on completion or cancellation.
 - Refined borderless dropdowns, graphical sidebar icons and priority controls enabled only in Custom Priority mode.
 
 **Preview limitations:** Manual Windows runtime testing is pending. Data Saver, dedicated Failover, real-time priority switching, speed limits, download queue and mini monitor are not yet implemented. Backup priority currently allocates one worker rather than acting as standby.
