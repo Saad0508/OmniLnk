@@ -11,7 +11,7 @@ class SpeedMeter:
         self.counts=dict(counts)
         self.samples=deque()
         self.rates={}
-        self.last_activity=now
+        self.last_activity=dict.fromkeys(counts,now)
     def update(self, now, counts):
         dt=now-self.last
         if dt<=0:return dict(self.rates)
@@ -33,6 +33,6 @@ class SpeedMeter:
             old=self.rates.get(ip,raw)
             tau=.35 if abs(raw-old)>max(.5,old*.5) else .8
             alpha=1-math.exp(-dt/tau)
-            result[ip]=0.0 if now-self.last_activity>=self.window else old+alpha*(raw-old)
+            result[ip]=0.0 if now-self.last_activity.get(ip,now)>=self.window else old+alpha*(raw-old)
         self.rates=result
         return dict(result)
