@@ -25,9 +25,12 @@ def buffer_limit(workers, available):
     return max(65536,min(4194304,available//max(1,workers)//32))
 
 def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
-             buffer=262144,chunk=2*1024*1024,retries=3, adaptive=True, on_sample=None):
+             buffer=262144,chunk=2*1024*1024,retries=3, adaptive=True, on_sample=None, interfaces=()):
     if not 1<=workers<=max_workers<=32 or not 65536<=buffer<=4194304 or chunk<65536 or not 0<=retries<=10:
         raise ValueError("Invalid configuration")
+    interfaces=tuple(interfaces)
+    if len({i.index for i in interfaces})!=len(interfaces): raise ValueError('Duplicate interface')
+    if len(interfaces)>workers: raise ValueError('More interfaces than workers')
     started=time.monotonic()
     with request(url,0,0) as r:
         m=re.fullmatch(r"bytes 0-0/([1-9][0-9]*)",r.headers.get("Content-Range",""))
@@ -52,18 +55,22 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
         with counter_lock:
             return sum(counters.values())
     live_buffer=min(buffer,buffer_limit(max_workers,available_memory()))
-    def connection():
-        if getattr(local,"conn",None) is None:
+    adapter_bytes={i.name:0 for i in interfaces}
+    def connection(interface):
+        if not hasattr(local,'pool'): local.pool={}
+        if interface not in local.pool:
             cls=http.HTTPSConnection if u.scheme=="https" else http.HTTPConnection
-            local.conn=cls(u.hostname,u.port,timeout=30)
-            with lock: connections.append(local.conn)
-        return local.conn
+            conn=cls(u.hostname,u.port,timeout=30)
+            if interface is not None: conn._create_connection=interface.connect
+            local.pool[interface]=conn
+            with lock: connections.append(conn)
+        return local.pool[interface]
     with tempfile.TemporaryDirectory(dir=target.parent) as d:
         path=Path(d)/"partial"
         path.touch()
-        def transfer(a,b):
+        def transfer(a,b,interface):
             for attempt in range(retries+1):
-                conn=connection()
+                conn=connection(interface)
                 try:
                     headers={"Range":f"bytes={a}-{b}","Accept-Encoding":"identity"}
                     if etag: headers["If-Match"]=etag
@@ -85,6 +92,7 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                                 remaining-=len(data)
                                 with counter_lock:
                                     counters[a]=max(counters.get(a,0),b-a+1-remaining)
+                                    if interface is not None: adapter_bytes[interface.name]+=len(data)
                             if r.read(1): raise IOError("Oversized range")
                     return b-a+1
                 except (ConnectionError,TimeoutError,http.IncompleteRead,http.RemoteDisconnected,http.CannotSendRequest,http.ResponseNotReady):
@@ -97,6 +105,8 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
         try:
             with ThreadPoolExecutor(max_workers=max_workers) as pool:
                 pending=set()
+                assigned={}
+                active={i:0 for i in interfaces or (None,)}
                 window=time.monotonic()
                 last=0
                 previous=None
@@ -108,17 +118,23 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                         # Keep enough ranges available for the tail.
                         size=min(chunk,max(65536,(total-cursor+workers-1)//workers))
                         end=min(total,cursor+size)
-                        pending.add(pool.submit(transfer,cursor,end-1))
+                        interface=min(active,key=active.get)
+                        f=pool.submit(transfer,cursor,end-1,interface)
+                        pending.add(f)
+                        assigned[f]=interface
+                        active[interface]+=1
                         cursor=end
                     finished,pending=wait(pending,timeout=max(0.01,2-(time.monotonic()-window)),return_when=FIRST_COMPLETED)
-                    for f in finished: done+=f.result()
+                    for f in finished:
+                        active[assigned.pop(f)]-=1
+                        done+=f.result()
                     elapsed=time.monotonic()-window
                     if elapsed>=2:
                         current=transferred()
                         speed=(current-last)/elapsed
                         history.append((workers,chunk,speed,live_buffer))
                         if on_sample:
-                            on_sample(dict(bytes=current,bytes_per_second=speed,workers=workers,buffer=live_buffer,available_ram=available_memory()))
+                            on_sample(dict(bytes=current,bytes_per_second=speed,workers=workers,buffer=live_buffer,available_ram=available_memory(),adapter_bytes=dict(adapter_bytes)))
                         if adaptive and cursor<total and trial:
                             if speed<previous*1.05: workers=previous_workers
                             trial=False
@@ -144,4 +160,4 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
             if expected_sha256 and digest!=expected_sha256.lower(): raise IOError("SHA-256 mismatch")
             os.fsync(out.fileno())
         os.replace(path,target)
-    return {"bytes":total,"seconds":time.monotonic()-started,"sha256":digest,"history":history}
+    return {"bytes":total,"seconds":time.monotonic()-started,"sha256":digest,"history":history,"adapter_bytes":adapter_bytes}
