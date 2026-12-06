@@ -79,9 +79,10 @@ class Graph(QWidget):
         area=QPainterPath(path); area.lineTo(w,h); area.lineTo(0,h); area.closeSubpath(); p.fillPath(area,QColor(59,130,246,30)); p.setPen(QPen(QColor('#3976ed'),2)); p.drawPath(path)
 
 class OmniLnk(QMainWindow):
+    data_name='OmniLnk'
     def __init__(self):
         super().__init__(); self.setWindowTitle('OmniLnk | Download manager'); self.resize(1060,740); self.setMinimumSize(620,440)
-        self.data=(Path.home()/'Library'/'Application Support'/'OmniLnk' if sys.platform=='darwin' else Path(os.getenv('LOCALAPPDATA',str(Path.home())))/'OmniLnk'); self.data.mkdir(parents=True,exist_ok=True)
+        self.data=(Path.home()/'Library'/'Application Support'/'OmniLnk' if sys.platform=='darwin' else Path(os.getenv('LOCALAPPDATA',str(Path.home())))/self.data_name); self.data.mkdir(parents=True,exist_ok=True)
         legacy=self.data.with_name('BondX')
         for name in ('settings.json','history.json'):
             if not (self.data/name).exists() and (legacy/name).is_file():
@@ -202,6 +203,8 @@ class OmniLnk(QMainWindow):
                 self.events.put(('test',n['ip'],rate))
             self.events.put(('tested',))
         threading.Thread(target=work,daemon=True).start()
+    def run_transfer(self,url,dest,ips,weights):
+        download(url,dest,ips,self.cancel,lambda *a:self.events.put(('progress',*a)),self.pause,self.workers,weights,status=lambda message:self.events.put(('transfer_status',message)))
     def start(self):
         ips=[n['ip'] for n,b,s,l in self.rows if b.isChecked()]; url=self.url.text().strip()
         if not ips or not url.startswith(('http://','https://')):return QMessageBox.information(self,'OmniLnk','Select a network and enter a direct HTTP/HTTPS link.')
@@ -219,8 +222,8 @@ class OmniLnk(QMainWindow):
         if not dest:return
         self.taskbar_failed=False; self.dest=dest; self.busy=True; self.cancel.clear(); self.pause.clear(); self.started=self.sampletime=time.monotonic(); self.paused_at=None; self.paused_total=0; self.counts=dict.fromkeys(ips,0); self.prev=self.counts.copy(); self.speed_meter.reset(self.sampletime,self.counts); self.total=None; self.received=0; self.smooth=None; self.graph.values=[0]*60; self.file.setText(os.path.basename(dest)); self.status.setText('Connecting…'); self.progress.setRange(0,0); self.percent.setText('—'); self.eta.setText('Remaining: calculating'); self.elapsed.setText('Elapsed: 0s'); self.detail.setText('0 MB'); self.update_controls(); self.page(0)
         def work():
-            try:download(url,dest,ips,self.cancel,lambda *a:self.events.put(('progress',*a)),self.pause,self.workers,weights,status=lambda message:self.events.put(('transfer_status',message))); self.events.put(('done',))
-            except Exception as e:self.events.put(('error',type(e).__name__))
+            try:self.run_transfer(url,dest,ips,weights); self.events.put(('done',))
+            except Exception as e:self.events.put(('error',type(e).__name__ + ': ' + str(e).splitlines()[0][:160]))
         threading.Thread(target=work,daemon=True).start()
     def toggle_pause(self):
         if self.pause.is_set():self.paused_total+=time.monotonic()-self.paused_at; self.paused_at=None; self.pause.clear(); self.speed_meter.reset(time.monotonic(),self.counts); self.pausebtn.setText('Pause'); self.status.setText('Downloading…')
