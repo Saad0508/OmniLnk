@@ -1,6 +1,7 @@
 """Continuous scheduler with thread-local HTTP/1.1 connections."""
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import hashlib
+import ctypes
 import http.client as http
 import os
 from pathlib import Path
@@ -11,7 +12,19 @@ import time
 from urllib.parse import urlsplit
 from engine_v2.parallel import request, validate
 
-def download(url,destination,expected_sha256=None,workers=8,max_workers=16,
+def available_memory():
+    if os.name != "nt":
+        return 256*1024*1024
+    class Memory(ctypes.Structure):
+        _fields_=[("length",ctypes.c_ulong),("load",ctypes.c_ulong)]+[(name,ctypes.c_ulonglong) for name in ("total","available","page_total","page_available","virtual_total","virtual_available","extended")]
+    m=Memory()
+    m.length=ctypes.sizeof(m)
+    return int(m.available) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)) else 256*1024*1024
+
+def buffer_limit(workers, available):
+    return max(65536,min(4194304,available//max(1,workers)//32))
+
+def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
              buffer=262144,chunk=2*1024*1024,retries=3):
     if not 1<=workers<=max_workers<=32 or not 65536<=buffer<=4194304 or chunk<65536 or not 0<=retries<=10:
         raise ValueError("Invalid configuration")
@@ -33,6 +46,7 @@ def download(url,destination,expected_sha256=None,workers=8,max_workers=16,
     target=Path(destination)
     cursor=done=0
     history=[]
+    live_buffer=min(buffer,buffer_limit(max_workers,available_memory()))
     def connection():
         if getattr(local,"conn",None) is None:
             cls=http.HTTPSConnection if u.scheme=="https" else http.HTTPConnection
@@ -56,7 +70,7 @@ def download(url,destination,expected_sha256=None,workers=8,max_workers=16,
                             out.seek(a)
                             remaining=b-a+1
                             while remaining:
-                                data=r.read(min(buffer,remaining))
+                                data=r.read(min(live_buffer,remaining))
                                 if not data: raise http.IncompleteRead(b"",remaining)
                                 view=memoryview(data)
                                 while view:
@@ -80,6 +94,8 @@ def download(url,destination,expected_sha256=None,workers=8,max_workers=16,
                 last=0
                 previous=None
                 trial=False
+                previous_workers=workers
+                cooldown=0
                 while cursor<total or pending:
                     while cursor<total and len(pending)<workers:
                         # Keep enough ranges available for the tail.
@@ -90,16 +106,22 @@ def download(url,destination,expected_sha256=None,workers=8,max_workers=16,
                     finished,pending=wait(pending,return_when=FIRST_COMPLETED)
                     for f in finished: done+=f.result()
                     elapsed=time.monotonic()-window
-                    if elapsed>=1 and cursor<total:
+                    if elapsed>=2 and cursor<total:
                         speed=(done-last)/elapsed
-                        history.append((workers,chunk,speed))
+                        history.append((workers,chunk,speed,live_buffer))
                         if trial:
-                            if speed<previous*1.05: workers=max(1,workers//2)
+                            if speed<previous*1.05: workers=previous_workers
                             trial=False
+                            cooldown=2
+                        elif cooldown:
+                            cooldown-=1
                         elif workers<max_workers and total-cursor>=chunk*workers*2 and speed>0:
                             previous=speed
+                            previous_workers=workers
                             workers=min(max_workers,workers*2)
                             trial=True
+                        desired=max(65536,min(4194304,int(speed/max(workers,1)/8)))
+                        live_buffer=min(buffer_limit(max_workers,available_memory()),desired)
                         chunk=min(8*1024*1024,max(chunk,int(speed/max(workers,1))))
                         window=time.monotonic()
                         last=done
