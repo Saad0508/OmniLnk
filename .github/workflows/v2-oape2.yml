@@ -13,4 +13,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest engine_v2.test_oape2 -v
-      - run: python -m engine_v2.benchmark_oape2
+      - name: Benchmark memory-aware Windows scheduler
+        run: python -m engine_v2.benchmark_oape2
