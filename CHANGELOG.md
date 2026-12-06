@@ -1,17 +1,18 @@
 # Changelog
 
-All recorded numbered installer milestones, newest first. Dates are UTC commit dates, not formal release dates. Current downloadable version: **v1.3.0 Preview**. Historical entries describe committed changes, not independently verified runtime support.
+All recorded numbered installer milestones, newest first. Dates are UTC commit dates, not formal release dates. Latest milestone: **v1.4.0 macOS Preview**; Windows installer remains **v1.3.0 Preview**. Historical entries describe committed changes, not independently verified runtime support.
 
 ## Unreleased
 
-### Planned v1.4.0 — macOS preview
+Windows 7/8/8.1 support remains planned.
 
-- Added macOS application data directory and optional Dock badge.
-- Added native Intel and Apple Silicon CI packaging, regression tests, startup smoke tests and DMG checksums.
-- macOS builds and real multi-interface routing remain unverified; Windows 7/8/8.1 support remains planned.
-- Current downloadable version remains v1.3.0 Preview until verification.
+## [v1.4.0](https://github.com/Saad0508/OmniLnk/commit/fccb6870d18ee341a00242abced4115b03b5e08b) — 2026-12-06 (macOS preview milestone)
 
-## [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) — 2026-12-06 (Current preview)
+- Native Intel and Apple Silicon DMG builds, macOS application data directory and optional Dock badge.
+- Corrected Intel Python architecture identifier and upgraded certifi before strict audit.
+- Both macOS jobs, Windows #43 and CodeQL #33 passed. Real-world routing and minimum OS version remain unverified; no Developer ID notarization. Windows installer version remains v1.3.0; macOS milestone label is documentation, not verified embedded bundle version.
+
+## [v1.3.0](https://github.com/Saad0508/OmniLnk/commit/14b4166a588d9cdeede52ce23afcab81d7afb75b) — 2026-12-06 (Current Windows preview)
 
 **Smart Bandwidth Allocation**
 
