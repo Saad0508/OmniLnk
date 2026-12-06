@@ -1,5 +1,5 @@
 """Source-bound HTTP downloads with validated ranges and atomic output."""
-import os, re, tempfile, threading, time, shutil
+import os, re, tempfile, threading, time, shutil, collections
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 import urllib3
@@ -34,7 +34,14 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
     headers = {'Accept-Encoding':'identity'}
     try:
         check()
-        probe = clients[0].request('GET',url,headers={**headers,'Range':'bytes=0-0'},preload_content=False,redirect=False)
+        probe = None
+        for j, client in enumerate(clients):
+            try:
+                probe = client.request('GET',url,headers={**headers,'Range':'bytes=0-0'},preload_content=False,redirect=False)
+                if probe.status in (200,206,301,302,303,307,308): break
+                probe.close(); probe.release_conn(); probe = None
+            except (OSError, urllib3.exceptions.HTTPError): continue
+        if probe is None: raise IOError('No network could reach the server')
         # Follow redirects explicitly, retaining source binding.
         from urllib.parse import urljoin
         for _ in range(8):
@@ -43,40 +50,117 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
             if not target: raise IOError('Invalid redirect')
             url = urljoin(url,target)
             if urlsplit(url).scheme not in ('http','https'): raise ValueError('Unsupported redirect')
-            probe = clients[0].request('GET',url,headers={**headers,'Range':'bytes=0-0'},preload_content=False,redirect=False)
+            probe = clients[j].request('GET',url,headers={**headers,'Range':'bytes=0-0'},preload_content=False,redirect=False)
         with tempfile.TemporaryDirectory(prefix='.bondx-',dir=os.path.dirname(os.path.abspath(destination))) as tmp:
             result = os.path.join(tmp,'complete')
             if probe.status == 200:
                 size = probe.headers.get('Content-Length'); size = int(size) if size else None
                 report(0,size,0,dict(counts))
-                consume(probe,result,interfaces[0],size,size)
+                consume(probe,result,interfaces[j],size,size)
             elif probe.status == 206:
                 match = re.fullmatch(r'bytes 0-0/(\d+)',probe.headers.get('Content-Range',''))
                 etag = probe.headers.get('ETag'); modified = probe.headers.get('Last-Modified')
                 probe.close(); probe.release_conn()
                 if not match: raise IOError('Invalid range response')
-                size = int(match[1]); report(0,size,0,dict(counts)); workers = min(size, len(clients)*workers_per_network)
-                if not workers: raise IOError('Empty range response')
-                def part(i):
-                    check(); a=i*size//workers; b=(i+1)*size//workers-1; j=i%len(clients)
-                    h={**headers,'Range':f'bytes={a}-{b}'}
-                    if etag and not etag.startswith('W/'): h['If-Match']=etag
-                    elif modified: h['If-Unmodified-Since']=modified
-                    r=clients[j].request('GET',url,headers=h,preload_content=False,redirect=False)
-                    if r.status!=206 or r.headers.get('Content-Range')!=f'bytes {a}-{b}/{size}' or (etag and r.headers.get('ETag')!=etag):
-                        r.close(); r.release_conn(); raise IOError('Server changed file or rejected a range')
-                    consume(r,os.path.join(tmp,str(i)),interfaces[j],b-a+1,size)
-                with ThreadPoolExecutor(max_workers=workers) as ex:
-                    futures=[ex.submit(part,i) for i in range(workers)]
-                    from concurrent.futures import as_completed
-                    try:
-                        for f in as_completed(futures): f.result()
-                    except BaseException:
-                        stop.set(); raise
-                with open(result,'wb') as out:
-                    for i in range(workers):
+                size = int(match[1]); report(0,size,0,dict(counts))
+                if size <= 0: raise IOError('Empty range response')
+                workers = max(1, min(8, int(workers_per_network)))
+                # Small shared ranges, with faster workers naturally taking more work.
+                pending = collections.deque([(0,size-1,0)])
+                condition = threading.Condition()
+                active = 0
+                failure = []
+                rates = [None]*len(clients)
+                committed = dict.fromkeys(interfaces,0)
+                inflight = {}
+                completed = []
+                def publish():
+                    counts.update(committed)
+                    for ip,n in inflight.values(): counts[ip] += n
+                    n=sum(counts.values())
+                    report(n,size,n/max(time.monotonic()-started,.01),dict(counts))
+                def worker(j):
+                    nonlocal active
+                    ip=interfaces[j]
+                    consecutive=0
+                    while True:
                         check()
-                        with open(os.path.join(tmp,str(i)),'rb') as f: shutil.copyfileobj(f,out,256*1024)
+                        with condition:
+                            while not pending and active and not failure:
+                                condition.wait(.1)
+                                if cancel.is_set() or stop.is_set(): return
+                            if failure or not pending: return
+                            a,b,attempt=pending.popleft()
+                            target=int((rates[j] or 1024*1024)*1.0)
+                            target=max(256*1024,min(4*1024*1024,target))
+                            end=min(b,a+target-1)
+                            if end<b: pending.appendleft((end+1,b,attempt))
+                            active+=1
+                        path=os.path.join(tmp,str(a))
+                        response=None
+                        n=0
+                        t=time.monotonic()
+                        error=None
+                        try:
+                            h={**headers,'Range':f'bytes={a}-{end}'}
+                            if etag and not etag.startswith('W/'): h['If-Match']=etag
+                            elif modified: h['If-Unmodified-Since']=modified
+                            response=clients[j].request('GET',url,headers=h,preload_content=False,redirect=False)
+                            if response.status!=206 or response.headers.get('Content-Range')!=f'bytes {a}-{end}/{size}' or (etag and response.headers.get('ETag')!=etag):
+                                raise IOError('Server changed file or rejected a range')
+                            if modified and response.headers.get('Last-Modified')!=modified:
+                                raise IOError('Server changed file')
+                            with open(path,'wb') as f:
+                                while True:
+                                    check()
+                                    chunk=response.read(256*1024)
+                                    if not chunk: break
+                                    n+=len(chunk)
+                                    if n>end-a+1: raise IOError('Oversized range')
+                                    f.write(chunk)
+                                    with lock:
+                                        inflight[a]=(ip,n); publish()
+                            if n!=end-a+1: raise IOError('Incomplete range')
+                        except Exception as exc:
+                            error=exc
+                        finally:
+                            if response is not None:
+                                response.close(); response.release_conn()
+                            with lock:
+                                inflight.pop(a,None)
+                                if error is None: committed[ip]+=n
+                                publish()
+                            with condition:
+                                active-=1
+                                if error is None:
+                                    completed.append((a,end))
+                                    speed=n/max(.01,time.monotonic()-t)
+                                    rates[j]=speed if rates[j] is None else .7*rates[j]+.3*speed
+                                    consecutive=0
+                                elif isinstance(error,Cancelled):
+                                    failure.append(error); stop.set()
+                                elif attempt>=max(5,len(clients)*3):
+                                    failure.append(error); stop.set()
+                                else:
+                                    pending.append((a,end,attempt+1))
+                                    consecutive+=1
+                                condition.notify_all()
+                        if error is not None:
+                            if stop.is_set(): return
+                            if cancel.wait(min(3,.25*2**min(consecutive,4))): return
+                with ThreadPoolExecutor(max_workers=len(clients)*workers) as ex:
+                    futures=[ex.submit(worker,j) for j in range(len(clients)) for _ in range(workers)]
+                    for f in futures: f.result()
+                check()
+                if failure: raise failure[0]
+                offset=0
+                with open(result,'wb') as out:
+                    for a,b in sorted(completed):
+                        check()
+                        if a!=offset: raise IOError('Missing or overlapping range')
+                        with open(os.path.join(tmp,str(a)),'rb') as f: shutil.copyfileobj(f,out,256*1024)
+                        offset=b+1
+                if offset!=size: raise IOError('Missing range')
                 if os.path.getsize(result)!=size: raise IOError('File size verification failed')
             else:
                 status=probe.status; probe.close(); probe.release_conn(); raise IOError(f'Server returned HTTP {status}')
