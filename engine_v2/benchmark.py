@@ -9,7 +9,12 @@ from engine_v2.baseline import download as baseline
 from engine_v2.parallel import download
 
 DATA = bytes(range(256))*262144
+class BenchmarkServer(ThreadingHTTPServer):
+    request_queue_size = 128
+
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
     def do_GET(self):
         r=self.headers.get("Range")
         a,b=map(int,r[6:].split("-")) if r else (0,len(DATA)-1)
@@ -21,7 +26,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(memoryview(DATA)[a:b+1])
 def main():
-    server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+    server=BenchmarkServer(("127.0.0.1",0),Handler)
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
     digest=hashlib.sha256(DATA).hexdigest()
