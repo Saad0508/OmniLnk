@@ -32,7 +32,7 @@ class OmniLnk(QMainWindow):
                 try: shutil.copy2(legacy/name,self.data/name)
                 except OSError: pass
         self.settings=self.load('settings.json',{}); self.records=self.load('history.json',[]); self.folder=self.settings.get('folder',str(Path.home()/'Downloads')); self.dark=bool(self.settings.get('dark',False)); self.workers=max(1,min(8,int(self.settings.get('workers',2))))
-        self.events=queue.Queue(); self.cancel=threading.Event(); self.pause=threading.Event(); self.busy=False; self.testing=False; self.rows=[]; self.bench={}; self.counts={}; self.prev={}; self.total=None; self.received=0; self.smooth=None; self.dest=''; self.closing=False
+        self.mode=self.settings.get('mode','Maximum Performance'); self.priorities=self.settings.get('priorities',{}); self.events=queue.Queue(); self.cancel=threading.Event(); self.pause=threading.Event(); self.busy=False; self.testing=False; self.rows=[]; self.bench={}; self.counts={}; self.prev={}; self.total=None; self.received=0; self.smooth=None; self.dest=''; self.closing=False
         root=QWidget(); self.setCentralWidget(root); outer=QVBoxLayout(root); outer.setContentsMargins(12,10,12,10); outer.setSpacing(8)
         header=QHBoxLayout(); logo=QLabel(); logo.setPixmap(QPixmap(str(ASSETS/'omnilnk.png')).scaled(40,40,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)); header.addWidget(logo); brand=QVBoxLayout(); brand.setSpacing(0); brand.addWidget(self.label('OmniLnk','brand')); brand.addWidget(self.label('Multiple connections. One powerful link.','muted')); header.addLayout(brand); header.addStretch(); self.themebtn=self.button('Switch theme',self.toggle_theme); header.addWidget(self.themebtn); outer.addLayout(header)
         body=QHBoxLayout(); outer.addLayout(body,1); self.sidebar=QWidget(); nav=QVBoxLayout(self.sidebar); nav.setContentsMargins(0,0,0,0); body.addWidget(self.sidebar); self.nav=[]; self.stack=QStackedWidget(); self.nav_titles=['Overview','Downloads','Networks','Settings']; self.nav_icons=['▦','↓','◎','⚙']; self.sidebar_open=bool(self.settings.get('sidebar_open',True)); self.sidebtn=self.button('☰',self.toggle_sidebar); nav.addWidget(self.sidebtn); self.shortcut=QShortcut(QKeySequence('Ctrl+B'),self); self.shortcut.activated.connect(self.toggle_sidebar); content=QVBoxLayout(); body.addLayout(content,1)
@@ -40,7 +40,7 @@ class OmniLnk(QMainWindow):
             b=self.button(title,lambda checked=False,i=i:self.page(i)); b.setCheckable(True); b.setProperty('nav',True); self.nav.append(b); nav.addWidget(b)
         nav.addStretch(); self.apply_sidebar()
         self.splitter=QSplitter(Qt.Orientation.Vertical); content.addWidget(self.splitter,1); hero_container=QWidget(); hero_layout=QVBoxLayout(hero_container); hero_layout.setContentsMargins(0,0,0,0); self.splitter.addWidget(hero_container); self.hero=self.card(hero_layout); self.hero_container=hero_container; top=QHBoxLayout(); top.addWidget(self.label('Combined download speed','muted'),1); self.graphbtn=self.button('Hide graph',self.toggle_graph); top.addWidget(self.graphbtn); self.hero.addLayout(top); self.speed=self.label('0.00 MB/s','hero'); self.hero.addWidget(self.speed); self.rate=self.label('0.0 Mbps · Combined live transfer','muted'); self.hero.addWidget(self.rate); self.graph=Graph(); self.hero.addWidget(self.graph); self.improve=self.label('Test networks to compare speeds','muted'); self.hero.addWidget(self.improve); self.splitter.addWidget(self.stack); self.splitter.setStretchFactor(1,1); self.splitter.setChildrenCollapsible(False); self.splitter.setSizes(self.settings.get('split_sizes',[150,350])); self.splitter.splitterMoved.connect(lambda *_:self.prefs()); self.graph.setVisible(bool(self.settings.get('graph_visible',True))); self.graphbtn.setText('Hide graph' if self.settings.get('graph_visible',True) else 'Show graph'); dash=self.scrollpage()
-        bar=QHBoxLayout(); bar.addWidget(self.label('Your connections','heading')); bar.addStretch(); self.refreshbtn=self.button('Refresh',self.refresh); self.testbtn=self.button('Test speed',self.test); bar.addWidget(self.refreshbtn); bar.addWidget(self.testbtn); dash.addLayout(bar)
+        bar=QHBoxLayout(); bar.addWidget(self.label('Your connections','heading')); bar.addStretch(); self.refreshbtn=self.button('Refresh',self.refresh); self.testbtn=self.button('Test speed',self.test); bar.addWidget(self.refreshbtn); bar.addWidget(self.testbtn); dash.addLayout(bar); self.modebox=QComboBox(); self.modebox.addItems(['Maximum Performance','Custom Priority','Data Saver','Failover Mode']); self.modebox.setCurrentText(self.mode); self.modebox.currentTextChanged.connect(self.set_mode); dash.addWidget(self.modebox)
         self.netbox=QWidget(); self.netlayout=QGridLayout(self.netbox); self.netlayout.setContentsMargins(0,0,0,0); self.netlayout.setSpacing(8); self.netlayout.setColumnStretch(0,1); self.netlayout.setColumnStretch(1,1); dash.addWidget(self.netbox); self.netbox.setVisible(bool(self.settings.get('net_visible',True))); bar.addWidget(self.button('Toggle cards',self.toggle_cards))
         form=self.card(dash); form.addWidget(self.label('New download','heading')); line=QHBoxLayout(); self.url=QLineEdit(); self.url.setPlaceholderText('Paste a direct HTTP or HTTPS download link'); line.addWidget(self.url,1); line.addWidget(self.button('Paste',lambda:self.url.setText(QApplication.clipboard().text().strip()))); form.addLayout(line); line=QHBoxLayout(); self.folderlabel=self.label(self.folder,'muted'); self.folderlabel.setWordWrap(True); line.addWidget(self.folderlabel,1); self.browse=self.button('Browse',self.choose_folder); line.addWidget(self.browse); line.addWidget(self.button('Open folder',self.open_folder)); form.addLayout(line); dash.addStretch()
         hist=self.scrollpage(); hist.addWidget(self.label('Download history','heading')); self.table=QTableWidget(0,3); self.table.setHorizontalHeaderLabels(['File','Status','Date']); self.table.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch); self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows); self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers); self.table.setShowGrid(False); self.table.setMinimumHeight(220); hist.addWidget(self.table); hist.addWidget(self.button('Open selected file folder',self.open_record)); hist.addStretch()
@@ -70,7 +70,7 @@ class OmniLnk(QMainWindow):
             p=self.data/n; t=p.with_suffix('.tmp'); t.write_text(json.dumps(v,indent=2),encoding='utf8'); t.replace(p)
         except OSError: self.status.setText('Could not save local preferences')
     def prefs(self):
-        self.settings.update(folder=self.folder,dark=self.dark,workers=self.workers,sidebar_open=self.sidebar_open,split_sizes=self.splitter.sizes() if self.stack.currentIndex()==0 else self.settings.get('split_sizes',[150,350]),graph_visible=not self.graph.isHidden(),net_visible=not self.netbox.isHidden())
+        self.settings.update(mode=self.mode,priorities=self.priorities,folder=self.folder,dark=self.dark,workers=self.workers,sidebar_open=self.sidebar_open,split_sizes=self.splitter.sizes() if self.stack.currentIndex()==0 else self.settings.get('split_sizes',[150,350]),graph_visible=not self.graph.isHidden(),net_visible=not self.netbox.isHidden())
         self.save('settings.json',self.settings)
     def apply_sidebar(self):
         self.sidebar.setFixedWidth(170 if self.sidebar_open else 48)
@@ -85,6 +85,8 @@ class OmniLnk(QMainWindow):
         self.netbox.setVisible(self.netbox.isHidden()); self.prefs()
     def reset_layout(self):
         self.sidebar_open=True; self.apply_sidebar(); self.graph.show(); self.graphbtn.setText('Hide graph'); self.netbox.show(); self.splitter.setSizes([150,350]); self.prefs()
+    def set_mode(self,v): self.mode=v; self.prefs()
+    def set_priority(self,name,v): self.priorities[name]=v; self.prefs()
     def set_workers(self,v): self.workers=v; self.prefs()
     def set_dark(self,v): self.dark=v; self.apply_theme(); self.prefs()
     def toggle_theme(self): self.darkcheck.setChecked(not self.dark)
@@ -110,7 +112,7 @@ class OmniLnk(QMainWindow):
         old={n['ip']:b.isChecked() for n,b,_,_ in self.rows}; self.rows=[]; self.bench={}
         while self.netlayout.count(): self.netlayout.takeAt(0).widget().deleteLater()
         for n in get_active_ipv4_interfaces():
-            holder=QWidget(); hl=QVBoxLayout(holder); hl.setContentsMargins(0,0,0,0); self.netlayout.addWidget(holder,len(self.rows)//2,len(self.rows)%2); c=self.card(hl); line=QHBoxLayout(); b=QPushButton(n['name']); b.setCheckable(True); b.setChecked(old.get(n['ip'],True)); b.setProperty('nav',True); line.addWidget(b,1); c.addLayout(line); live=self.label('0.00 MB/s','accent'); live.setWordWrap(True); c.addWidget(live); status=self.label('Connected · internet not tested','muted'); c.addWidget(status); self.rows.append((n,b,status,live)); b.toggled.connect(lambda v,b=b,n=n:b.setText(('✓  ' if v else '○  ')+n['name'])); b.setText(('✓  ' if b.isChecked() else '○  ')+n['name'])
+            holder=QWidget(); hl=QVBoxLayout(holder); hl.setContentsMargins(0,0,0,0); self.netlayout.addWidget(holder,len(self.rows)//2,len(self.rows)%2); c=self.card(hl); line=QHBoxLayout(); b=QPushButton(n['name']); b.setCheckable(True); b.setChecked(old.get(n['ip'],True)); b.setProperty('nav',True); line.addWidget(b,1); c.addLayout(line); live=self.label('0.00 MB/s','accent'); live.setWordWrap(True); c.addWidget(live); status=self.label('Connected · internet not tested','muted'); c.addWidget(status); priority=QComboBox(); priority.addItems(['High','Normal','Low','Backup']); priority.setCurrentText(self.priorities.get(n['name'],'Normal')); priority.currentTextChanged.connect(lambda v,name=n['name']:self.set_priority(name,v)); c.addWidget(priority); self.rows.append((n,b,status,live)); b.toggled.connect(lambda v,b=b,n=n:b.setText(('✓  ' if v else '○  ')+n['name'])); b.setText(('✓  ' if b.isChecked() else '○  ')+n['name'])
         if not self.rows:self.netlayout.addWidget(self.label('No active IPv4 connections found','muted'),0,0,1,2)
         self.update_details()
     def update_details(self): self.netdetails.setText('\n\n'.join(f"{n['name']} · {n['ip']}\n{s.text()}\n{l.text()}" for n,b,s,l in self.rows) or 'No active networks')
@@ -145,12 +147,21 @@ class OmniLnk(QMainWindow):
     def start(self):
         ips=[n['ip'] for n,b,s,l in self.rows if b.isChecked()]; url=self.url.text().strip()
         if not ips or not url.startswith(('http://','https://')):return QMessageBox.information(self,'OmniLnk','Select a network and enter a direct HTTP/HTTPS link.')
+        selected=[n for n,b,_,_ in self.rows if b.isChecked()]
+        if self.mode=='Custom Priority':
+            selected.sort(key=lambda n:['High','Normal','Low','Backup'].index(self.priorities.get(n['name'],'Normal')))
+        if self.mode=='Data Saver':
+            return QMessageBox.information(self,'OmniLnk','Data Saver is not available in this preview. Choose another mode.')
+        if self.mode=='Failover Mode':
+            return QMessageBox.information(self,'OmniLnk','Dedicated failover mode is not available in this preview. Choose another mode.')
+        ips=[n['ip'] for n in selected]
+        weights={n['ip']:{'High':self.workers,'Normal':max(1,(self.workers+1)//2),'Low':1,'Backup':1}[self.priorities.get(n['name'],'Normal')] for n in selected} if self.mode=='Custom Priority' else None
         name=os.path.basename(unquote(urlsplit(url).path)) or 'download.bin'; name=''.join(c if c not in '<>:"/\\|?*' and ord(c)>=32 else '_' for c in name)
         dest,_=QFileDialog.getSaveFileName(self,'Save download',os.path.join(self.folder,name))
         if not dest:return
         self.dest=dest; self.busy=True; self.cancel.clear(); self.pause.clear(); self.started=self.sampletime=time.monotonic(); self.paused_at=None; self.paused_total=0; self.counts=dict.fromkeys(ips,0); self.prev=self.counts.copy(); self.total=None; self.received=0; self.smooth=None; self.graph.values=[0]*60; self.file.setText(os.path.basename(dest)); self.status.setText('Connecting…'); self.progress.setRange(0,0); self.percent.setText('—'); self.eta.setText('Remaining: calculating'); self.elapsed.setText('Elapsed: 0s'); self.detail.setText('0 MB'); self.update_controls(); self.page(0)
         def work():
-            try:download(url,dest,ips,self.cancel,lambda *a:self.events.put(('progress',*a)),self.pause,self.workers); self.events.put(('done',))
+            try:download(url,dest,ips,self.cancel,lambda *a:self.events.put(('progress',*a)),self.pause,self.workers,weights); self.events.put(('done',))
             except Exception as e:self.events.put(('error',type(e).__name__))
         threading.Thread(target=work,daemon=True).start()
     def toggle_pause(self):
