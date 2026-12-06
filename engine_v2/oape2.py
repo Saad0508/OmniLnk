@@ -10,6 +10,20 @@ import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
+from contextlib import contextmanager
+
+@contextmanager
+def bound_probe(url, interface):
+    u=urlsplit(url)
+    if u.scheme not in ('http','https'): raise ValueError('Invalid scheme')
+    conn=(http.HTTPSConnection if u.scheme=='https' else http.HTTPConnection)(u.hostname,u.port,timeout=30)
+    conn._create_connection=interface.connect
+    try:
+        conn.request('GET',(u.path or '/')+('?' + u.query if u.query else ''),headers={'Range':'bytes=0-0','Accept-Encoding':'identity'})
+        with conn.getresponse() as response:
+            response.geturl=lambda: url
+            yield response
+    finally: conn.close()
 from engine_v2.parallel import request, validate
 
 def available_memory():
@@ -32,7 +46,7 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
     if len({i.index for i in interfaces})!=len(interfaces): raise ValueError('Duplicate interface')
     if len(interfaces)>workers: raise ValueError('More interfaces than workers')
     started=time.monotonic()
-    with request(url,0,0) as r:
+    with (bound_probe(url,interfaces[0]) if interfaces else request(url,0,0)) as r:
         m=re.fullmatch(r"bytes 0-0/([1-9][0-9]*)",r.headers.get("Content-Range",""))
         if not m: raise IOError("Ranges unsupported")
         total=int(m[1])
