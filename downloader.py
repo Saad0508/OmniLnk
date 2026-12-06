@@ -7,7 +7,7 @@ import urllib3
 class Cancelled(Exception): pass
 
 def pool(ip):
-    return urllib3.PoolManager(source_address=(ip, 0), timeout=urllib3.Timeout(connect=8, read=15), retries=False)
+    return urllib3.PoolManager(source_address=(ip, 0), timeout=urllib3.Timeout(connect=8, read=8), retries=False)
 
 def download(url, destination, interfaces, cancel, report, pause=None, workers_per_network=2, worker_weights=None):
     if urlsplit(url).scheme not in ('http','https'): raise ValueError('Enter an HTTP or HTTPS link.')
@@ -71,6 +71,11 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                 active = 0
                 failure = []
                 rates = [None]*len(clients)
+                limits = [max(1,min(workers,int((worker_weights or {}).get(ip,workers)))) for ip in interfaces]
+                desired = [min(2,n) for n in limits]
+                running = [0]*len(clients)
+                successes = [0]*len(clients)
+                cooldown = [0.0]*len(clients)
                 committed = dict.fromkeys(interfaces,0)
                 inflight = {}
                 completed = []
@@ -86,16 +91,17 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                     while True:
                         check()
                         with condition:
-                            while not pending and active and not failure:
+                            while not failure and ((not pending and active) or (pending and (running[j]>=desired[j] or time.monotonic()<cooldown[j]))):
                                 condition.wait(.1)
                                 if cancel.is_set() or stop.is_set(): return
                             if failure or not pending: return
                             a,b,attempt=pending.popleft()
-                            target=int((rates[j] or 1024*1024)*1.0)
-                            target=max(256*1024,min(4*1024*1024,target))
+                            target=int((rates[j] or 1024*1024)*1.5)
+                            target=max(256*1024,min(8*1024*1024,target))
+                            if b-a+1<16*1024*1024: target=min(target,max(256*1024,(b-a+1)//max(1,sum(desired))))
                             end=min(b,a+target-1)
                             if end<b: pending.appendleft((end+1,b,attempt))
-                            active+=1
+                            active+=1; running[j]+=1
                         path=os.path.join(tmp,str(a))
                         response=None
                         n=0
@@ -131,12 +137,15 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                                 if error is None: committed[ip]+=n
                                 publish()
                             with condition:
-                                active-=1
+                                active-=1; running[j]-=1
                                 if error is None:
                                     completed.append((a,end))
                                     speed=n/max(.01,time.monotonic()-t)
                                     rates[j]=speed if rates[j] is None else .7*rates[j]+.3*speed
                                     consecutive=0
+                                    successes[j]+=1
+                                    if successes[j]>=3 and pending:
+                                        desired[j]=min(limits[j],desired[j]+1); successes[j]=0
                                 elif isinstance(error,Cancelled):
                                     failure.append(error); stop.set()
                                 elif attempt>=max(5,len(clients)*3):
@@ -144,12 +153,14 @@ def download(url, destination, interfaces, cancel, report, pause=None, workers_p
                                 else:
                                     pending.append((a,end,attempt+1))
                                     consecutive+=1
+                                    successes[j]=0; desired[j]=max(1,desired[j]-1)
+                                    cooldown[j]=time.monotonic()+min(3,.25*2**min(consecutive,4))
                                 condition.notify_all()
                         if error is not None:
                             if stop.is_set(): return
                             if cancel.wait(min(3,.25*2**min(consecutive,4))): return
                 with ThreadPoolExecutor(max_workers=len(clients)*workers) as ex:
-                    futures=[ex.submit(worker,j) for j in range(len(clients)) for _ in range(max(1,min(workers,int((worker_weights or {}).get(interfaces[j],workers)))))]
+                    futures=[ex.submit(worker,j) for j in range(len(clients)) for _ in range(limits[j])]
                     for f in futures:
                         try: f.result()
                         except Cancelled:
