@@ -1,12 +1,12 @@
 [Setup]
 AppId=OmniLnk
 AppName=OmniLnk
-AppVersion=1.3.0-preview
+AppVersion=1.4.1-preview
 AppPublisher=Saad Siddiqui
 AppPublisherURL=https://github.com/Saad0508/OmniLnk
 VersionInfoCompany=Saad Siddiqui
 VersionInfoDescription=OmniLnk Windows Installer
-VersionInfoVersion=1.3.0.0
+VersionInfoVersion=1.4.1.0
 DefaultDirName={localappdata}\Programs\OmniLnk
 DefaultGroupName=OmniLnk
 PrivilegesRequired=lowest
