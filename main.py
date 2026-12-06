@@ -38,8 +38,8 @@ class OmniLnk(QMainWindow):
         nav=QHBoxLayout(); self.nav=[]; self.stack=QStackedWidget()
         for i,title in enumerate(['Overview','Downloads','Networks','Settings']):
             b=self.button(title,lambda checked=False,i=i:self.page(i)); b.setCheckable(True); b.setProperty('nav',True); self.nav.append(b); nav.addWidget(b)
-        nav.addStretch(); outer.addLayout(nav); outer.addWidget(self.stack,1)
-        dash=self.scrollpage(); self.hero=self.card(dash); self.hero.addWidget(self.label('Combined download speed','muted')); self.speed=self.label('0.0 Mbps','hero'); self.hero.addWidget(self.speed); self.rate=self.label('0.00 MB/s','muted'); self.hero.addWidget(self.rate); self.graph=Graph(); self.hero.addWidget(self.graph); self.improve=self.label('Test networks to compare speeds','muted'); self.hero.addWidget(self.improve)
+        nav.addStretch(); outer.addLayout(nav)
+        self.hero=self.card(outer); self.hero.addWidget(self.label('Combined download speed','muted')); self.speed=self.label('0.00 MB/s','hero'); self.hero.addWidget(self.speed); self.rate=self.label('0.0 Mbps · Combined live transfer','muted'); self.hero.addWidget(self.rate); self.graph=Graph(); self.hero.addWidget(self.graph); self.improve=self.label('Test networks to compare speeds','muted'); self.hero.addWidget(self.improve); outer.addWidget(self.stack,1); dash=self.scrollpage()
         bar=QHBoxLayout(); bar.addWidget(self.label('Your connections','heading')); bar.addStretch(); self.refreshbtn=self.button('Refresh',self.refresh); self.testbtn=self.button('Test speed',self.test); bar.addWidget(self.refreshbtn); bar.addWidget(self.testbtn); dash.addLayout(bar)
         self.netbox=QWidget(); self.netlayout=QVBoxLayout(self.netbox); self.netlayout.setContentsMargins(0,0,0,0); self.netlayout.setSpacing(8); dash.addWidget(self.netbox)
         form=self.card(dash); form.addWidget(self.label('New download','heading')); line=QHBoxLayout(); self.url=QLineEdit(); self.url.setPlaceholderText('Paste a direct HTTP or HTTPS download link'); line.addWidget(self.url,1); line.addWidget(self.button('Paste',lambda:self.url.setText(QApplication.clipboard().text().strip()))); form.addLayout(line); line=QHBoxLayout(); self.folderlabel=self.label(self.folder,'muted'); self.folderlabel.setWordWrap(True); line.addWidget(self.folderlabel,1); self.browse=self.button('Browse',self.choose_folder); line.addWidget(self.browse); line.addWidget(self.button('Open folder',self.open_folder)); form.addLayout(line); dash.addStretch()
@@ -48,9 +48,9 @@ class OmniLnk(QMainWindow):
         settings=self.scrollpage(); c=self.card(settings); c.addWidget(self.label('Appearance and downloads','heading')); self.darkcheck=QCheckBox('Dark mode'); self.darkcheck.setChecked(self.dark); self.darkcheck.toggled.connect(self.set_dark); c.addWidget(self.darkcheck); c.addWidget(self.label('Connections per network (1–8)','muted')); self.spin=QSpinBox(); self.spin.setRange(1,8); self.spin.setValue(self.workers); self.spin.valueChanged.connect(self.set_workers); c.addWidget(self.spin); c.addWidget(self.button('Choose download folder',self.choose_folder)); settings.addStretch()
         # Fixed transfer panel outside the scrollable pages.
         foot=self.card(outer); line=QHBoxLayout(); self.status=self.label('Ready','heading'); line.addWidget(self.status,1); self.percent=self.label('0%','accent'); line.addWidget(self.percent); foot.addLayout(line); self.file=self.label('No file selected','muted'); self.file.setWordWrap(True); foot.addWidget(self.file); self.progress=QProgressBar(); self.progress.setRange(0,1000); self.progress.setTextVisible(False); foot.addWidget(self.progress)
-        line=QHBoxLayout(); self.detail=self.label('0 MB','muted'); self.eta=self.label('Remaining: —','accent'); self.elapsed=self.label('Elapsed: 0s','muted'); line.addWidget(self.detail,1); line.addWidget(self.eta); line.addWidget(self.elapsed); foot.addLayout(line)
+        line=QHBoxLayout(); self.detail=self.label('0.00 MB','accent'); self.eta=self.label('Remaining: —','accent'); self.elapsed=self.label('Elapsed: 0s','muted'); line.addWidget(self.detail,1); line.addWidget(self.eta); line.addWidget(self.elapsed); foot.addLayout(line)
         line=QHBoxLayout(); self.startbtn=self.button('Start download',self.start,'primary'); self.pausebtn=self.button('Pause',self.toggle_pause); self.cancelbtn=self.button('Cancel',self.cancel_download,'danger'); line.addWidget(self.startbtn,1); line.addWidget(self.pausebtn); line.addWidget(self.cancelbtn); foot.addLayout(line)
-        self.apply_theme(); self.page(0); self.refresh(); self.update_controls(); self.fill_history(); self.timer=QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(100); self.sampler=QTimer(self); self.sampler.timeout.connect(self.sample); self.sampler.start(1000)
+        self.apply_theme(); self.page(0); self.refresh(); self.update_controls(); self.fill_history(); self.timer=QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(50); self.sampler=QTimer(self); self.sampler.timeout.connect(self.sample); self.sampler.start(250)
     def label(self,text,role=''):
         w=QLabel(text); w.setTextFormat(Qt.TextFormat.PlainText); w.setProperty('role',role); return w
     def button(self,text,fn,role=''):
@@ -60,7 +60,7 @@ class OmniLnk(QMainWindow):
     def scrollpage(self):
         s=QScrollArea(); s.setWidgetResizable(True); s.setFrameShape(QFrame.Shape.NoFrame); s.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); w=QWidget(); l=QVBoxLayout(w); l.setContentsMargins(0,0,8,0); l.setSpacing(12); s.setWidget(w); self.stack.addWidget(s); return l
     def page(self,i):
-        self.stack.setCurrentIndex(i)
+        self.stack.setCurrentIndex(i); self.hero.parentWidget().setVisible(i==0)
         for j,b in enumerate(self.nav): b.setChecked(i==j)
     def load(self,n,d):
         try: return json.loads((self.data/n).read_text(encoding='utf8'))
@@ -158,14 +158,14 @@ class OmniLnk(QMainWindow):
             elif k=='progress':
                 _,self.received,self.total,_,self.counts=e; self.status.setText('Cancelling…' if self.cancel.is_set() else 'Paused' if self.pause.is_set() else 'Downloading…'); self.progress.setRange(0,1000 if self.total is not None else 0); pct=min(100,self.received*100/max(1,self.total)) if self.total is not None else None
                 if pct is not None:self.progress.setValue(round(pct*10))
-                self.percent.setText(f'{pct:.1f}%' if pct is not None else '—'); self.detail.setText(f'{self.received/1e6:.1f} MB'+(f' / {self.total/1e6:.1f} MB' if self.total is not None else '')); self.file.setText(os.path.basename(self.dest)+(f' · {self.total/1e6:.1f} MB' if self.total is not None else ' · size unknown'))
+                self.percent.setText(f'{pct:.1f}%' if pct is not None else '—'); self.detail.setText(f'{self.received/1e6:.2f} MB'+(f' / {self.total/1e6:.2f} MB' if self.total is not None else '')); self.file.setText(os.path.basename(self.dest)+(f' · {self.total/1e6:.1f} MB' if self.total is not None else ' · size unknown'))
             elif k in ('done','error'):
                 self.sample(); self.busy=False; self.pause.clear(); self.pausebtn.setText('Pause'); state='Completed' if k=='done' else 'Cancelled' if self.cancel.is_set() else 'Failed'; self.status.setText(state if k=='done' or state=='Cancelled' else 'Failed · '+e[1]); self.eta.setText('Remaining: —'); self.progress.setRange(0,1000)
                 if k=='done':self.progress.setValue(1000); self.percent.setText('100%')
                 self.records.insert(0,dict(file=os.path.basename(self.dest),path=self.dest,status=state,date=time.strftime('%Y-%m-%d %H:%M'),bytes=self.received)); self.save('history.json',self.records); self.fill_history(); self.live({}); self.update_controls()
                 if self.closing:self.close()
     def live(self,rates):
-        total=sum(rates.values()); count=sum(self.counts.values()); self.speed.setText(f'{total:.1f} Mbps'); self.rate.setText(f'{total/8:.2f} MB/s'); base=max((self.bench.get(ip,0) for ip in self.counts),default=0); self.improve.setText(f'{(total/base-1)*100:+.1f}% vs fastest tested network' if base and total else 'Test networks to compare speeds' if not base else 'Waiting for transfer data')
+        total=sum(rates.values()); count=sum(self.counts.values()); self.speed.setText(f'{total/8:.2f} MB/s'); self.rate.setText(f'{total:.1f} Mbps · Combined live transfer'); base=max((self.bench.get(ip,0) for ip in self.counts),default=0); self.improve.setText(f'{(total/base-1)*100:+.1f}% vs fastest tested network' if base and total else 'Test networks to compare speeds' if not base else 'Waiting for transfer data')
         for n,b,s,l in self.rows:
             ip=n['ip']; v=self.counts.get(ip,0); l.setText(f'{rates.get(ip,0):.1f} Mbps  ·  {v/1e6:.1f} MB  ·  {100*v/max(1,count):.0f}% contribution')
         self.graph.values=(self.graph.values+[total])[-60:]; self.graph.update(); self.update_details()
