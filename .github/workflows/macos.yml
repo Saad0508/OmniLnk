@@ -1,13 +1,6 @@
 name: Build macOS preview
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '**.py'
-      - requirements.txt
-      - '.github/workflows/macos.yml'
-      - 'assets/**'
 permissions:
   contents: read
 jobs:
