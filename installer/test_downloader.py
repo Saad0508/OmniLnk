@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import downloader
+from speed_meter import SpeedMeter
 
 DATA = bytes(range(256)) * 65536
 
@@ -50,5 +51,31 @@ class Tests(unittest.TestCase):
         self.assertGreater(reports[-1][3]['fast'],reports[-1][3]['slow'])
     def test_adaptive(self): self.run_case(False)
     def test_failover(self): self.run_case(True)
+
+class SpeedTests(unittest.TestCase):
+    def test_constant_and_combined(self):
+        m=SpeedMeter(); m.reset(0,{'a':0,'b':0})
+        for i in range(1,25):
+            r=m.update(i*.25,{'a':i*250000,'b':i*500000})
+            self.assertAlmostEqual(r['a'],8)
+            self.assertAlmostEqual(sum(r.values()),24)
+    def test_bursts_and_stall(self):
+        m=SpeedMeter(); m.reset(0,{'a':0})
+        values=[]
+        for i in range(1,33):
+            values.append(m.update(i*.25,{'a':(i//2)*500000})['a'])
+        self.assertTrue(all(7.5<v<8.5 for v in values[-8:]))
+        self.assertEqual(m.update(10,{'a':8000000})['a'],0)
+    def test_reset_and_rollback(self):
+        m=SpeedMeter(); m.reset(0,{'a':0})
+        self.assertEqual(m.update(1,{'a':1000000})['a'],8)
+        self.assertEqual(m.update(2,{'a':500000})['a'],0)
+        m.reset(3,{'a':500000})
+        self.assertEqual(m.update(4,{'a':500000})['a'],0)
+        self.assertGreater(m.update(5,{'a':1500000})['a'],0)
+    def test_irregular_intervals(self):
+        m=SpeedMeter(); m.reset(0,{'a':0})
+        for t in [.125,.5,1.125,2.75,4.0]:
+            self.assertAlmostEqual(m.update(t,{'a':int(t*1000000)})['a'],8)
 
 if __name__=='__main__': unittest.main()
