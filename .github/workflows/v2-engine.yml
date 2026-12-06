@@ -11,7 +11,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m unittest engine_v2.test_baseline engine_v2.test_parallel engine_v2.test_oape engine_v2.test_adaptive engine_v2.test_recovery engine_v2.test_oape2 -v
+      - run: python -m unittest engine_v2.test_baseline engine_v2.test_parallel engine_v2.test_oape engine_v2.test_adaptive engine_v2.test_recovery engine_v2.test_oape2 engine_v2.test_windows_transport -v
       - if: github.event_name == 'workflow_dispatch'
         run: python -m engine_v2.benchmark
       - if: github.event_name == 'workflow_dispatch'
