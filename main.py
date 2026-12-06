@@ -219,7 +219,7 @@ class OmniLnk(QMainWindow):
         if not dest:return
         self.taskbar_failed=False; self.dest=dest; self.busy=True; self.cancel.clear(); self.pause.clear(); self.started=self.sampletime=time.monotonic(); self.paused_at=None; self.paused_total=0; self.counts=dict.fromkeys(ips,0); self.prev=self.counts.copy(); self.speed_meter.reset(self.sampletime,self.counts); self.total=None; self.received=0; self.smooth=None; self.graph.values=[0]*60; self.file.setText(os.path.basename(dest)); self.status.setText('Connecting…'); self.progress.setRange(0,0); self.percent.setText('—'); self.eta.setText('Remaining: calculating'); self.elapsed.setText('Elapsed: 0s'); self.detail.setText('0 MB'); self.update_controls(); self.page(0)
         def work():
-            try:download(url,dest,ips,self.cancel,lambda *a:self.events.put(('progress',*a)),self.pause,self.workers,weights); self.events.put(('done',))
+            try:download(url,dest,ips,self.cancel,lambda *a:self.events.put(('progress',*a)),self.pause,self.workers,weights,status=lambda message:self.events.put(('transfer_status',message))); self.events.put(('done',))
             except Exception as e:self.events.put(('error',type(e).__name__))
         threading.Thread(target=work,daemon=True).start()
     def toggle_pause(self):
@@ -239,6 +239,8 @@ class OmniLnk(QMainWindow):
                     if n['ip']==ip:s.setText(f'Online · tested {r:.1f} Mbps' if r is not None else 'Internet test failed')
                 self.update_details()
             elif k=='tested':self.testing=False; self.status.setText('Network tests complete'); self.update_controls()
+            elif k=='transfer_status':
+                if self.busy and not self.cancel.is_set() and not self.pause.is_set(): self.status.setText(e[1]); self.status.setToolTip(e[1])
             elif k=='progress':
                 _,self.received,self.total,_,self.counts=e; self.status.setText('Cancelling…' if self.cancel.is_set() else 'Paused' if self.pause.is_set() else 'Downloading…'); self.progress.setRange(0,1000 if self.total is not None else 0); pct=min(100,self.received*100/max(1,self.total)) if self.total is not None else None
                 if pct is not None:self.progress.setValue(round(pct*10))
