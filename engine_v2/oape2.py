@@ -11,6 +11,29 @@ import threading
 import time
 from urllib.parse import urlsplit
 from contextlib import contextmanager
+import socket
+import ssl
+
+class RetryableHTTP(ConnectionError):
+    def __init__(self, status, retry_after=None):
+        super().__init__(f'Transient HTTP status {status}')
+        self.delay = min(30, int(retry_after)) if retry_after and retry_after.isdecimal() else 0
+
+@contextmanager
+def probe_available(url, interfaces):
+    errors = []
+    for interface in interfaces:
+        with __import__('contextlib').ExitStack() as stack:
+            try:
+                response = stack.enter_context(bound_probe(url, interface))
+                if response.status in (408,429,500,502,503,504):
+                    raise RetryableHTTP(response.status)
+            except (OSError, http.HTTPException) as exc:
+                errors.append(f'{interface.name}: {exc}')
+                continue
+            yield response
+            return
+    raise ConnectionError('No selected adapter could probe: ' + '; '.join(errors))
 
 @contextmanager
 def bound_probe(url, interface):
@@ -52,7 +75,7 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
         if cancel is not None and cancel.is_set(): raise InterruptedError('Cancelled')
     checkpoint()
     started=time.monotonic()
-    with (bound_probe(url,interfaces[0]) if interfaces else request(url,0,0)) as r:
+    with (probe_available(url,interfaces) if interfaces else request(url,0,0)) as r:
         m=re.fullmatch(r"bytes 0-0/([1-9][0-9]*)",r.headers.get("Content-Range",""))
         if not m: raise IOError("Ranges unsupported")
         total=int(m[1])
@@ -97,7 +120,7 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                     if etag: headers["If-Match"]=etag
                     conn.request("GET",(u.path or "/")+("?" + u.query if u.query else ""),headers=headers)
                     with conn.getresponse() as r:
-                        if r.status in (408,429,500,502,503,504): raise ConnectionError(f"Transient HTTP status {r.status}")
+                        if r.status in (408,429,500,502,503,504): raise RetryableHTTP(r.status,r.headers.get('Retry-After'))
                         validate(r,a,b,total,etag)
                         with path.open("r+b",buffering=0) as out:
                             out.seek(a)
@@ -117,10 +140,10 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                                     if interface is not None: adapter_bytes[interface.name]+=len(data)
                             if r.read(1): raise IOError("Oversized range")
                     return b-a+1
-                except (ConnectionError,TimeoutError,http.IncompleteRead,http.RemoteDisconnected,http.CannotSendRequest,http.ResponseNotReady):
+                except (ConnectionError,TimeoutError,http.IncompleteRead,http.RemoteDisconnected,http.CannotSendRequest,http.ResponseNotReady,socket.gaierror,ssl.SSLEOFError) as exc:
                     conn.close()
-                    if attempt==retries: raise
-                    time.sleep(min(5,.25*2**attempt))
+                    if attempt==retries: raise ConnectionError(f'{interface.name if interface else "Default route"}: range {a}-{b}: {exc}') from exc
+                    time.sleep(max(getattr(exc,'delay',0),min(5,.25*2**attempt)))
                 except BaseException:
                     conn.close()
                     raise
