@@ -78,4 +78,29 @@ class SpeedTests(unittest.TestCase):
         for t in [.125,.5,1.125,2.75,4.0]:
             self.assertAlmostEqual(m.update(t,{'a':int(t*1000000)})['a'],8)
 
+class ThroughputBenchmarks(unittest.TestCase):
+    def test_controlled_links(self):
+        results={}
+        for ips in (['slow'],['fast'],['slow','fast']):
+            with tempfile.TemporaryDirectory() as d:
+                dest=os.path.join(d,'file')
+                reports=[]
+                start=time.monotonic()
+                with patch.object(downloader,'pool',side_effect=lambda ip:Client(ip,False)):
+                    downloader.download('https://example.test/file',dest,ips,threading.Event(),lambda *a:reports.append(a),workers_per_network=4)
+                elapsed=time.monotonic()-start
+                self.assertEqual(Path(dest).read_bytes(),DATA)
+                self.assertEqual(sum(reports[-1][3].values()),len(DATA))
+                results['+'.join(ips)]=round(len(DATA)/1e6/max(elapsed,.001),2)
+        print('Synthetic throughput MB/s (not real network):',results)
+    def test_retry_with_multiple_workers(self):
+        reports=[]
+        with tempfile.TemporaryDirectory() as d:
+            dest=os.path.join(d,'file')
+            with patch.object(downloader,'pool',side_effect=lambda ip:Client(ip,True)):
+                downloader.download('https://example.test/file',dest,['slow','fast'],threading.Event(),lambda *a:reports.append(a),workers_per_network=4)
+            self.assertEqual(Path(dest).read_bytes(),DATA)
+        self.assertTrue(all(0<=r[0]<=len(DATA) and r[0]==sum(r[3].values()) for r in reports))
+        self.assertEqual(reports[-1][0],len(DATA))
+
 if __name__=='__main__': unittest.main()
