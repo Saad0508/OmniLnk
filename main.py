@@ -13,6 +13,61 @@ def duration(s):
     h,r=divmod(max(0,math.ceil(s)),3600); m,s=divmod(r,60)
     return f'{h}h {m:02d}m {s:02d}s' if h else f'{m}m {s:02d}s'
 
+class TaskbarProgress:
+    """Best-effort native Windows taskbar integration, on the Qt GUI thread."""
+    def __init__(self):
+        self.ptr=None; self.ole=None; self.initialized=False; self.last=None
+    def open(self):
+        if sys.platform!='win32': return False
+        import ctypes as c
+        from ctypes import wintypes as w
+        import uuid
+        class GUID(c.Structure):
+            _fields_=[('bytes',c.c_ubyte*16)]
+        def guid(value): return GUID.from_buffer_copy(uuid.UUID(value).bytes_le)
+        # WinDLL preserves HRESULT values instead of raising automatically.
+        self.ole=c.WinDLL('ole32')
+        self.ole.CoInitializeEx.argtypes=[c.c_void_p,w.DWORD]
+        self.ole.CoInitializeEx.restype=c.c_long
+        hr=self.ole.CoInitializeEx(None,2)
+        if hr<0: return False
+        self.initialized=True
+        self.ole.CoCreateInstance.argtypes=[c.POINTER(GUID),c.c_void_p,w.DWORD,c.POINTER(GUID),c.POINTER(c.c_void_p)]
+        self.ole.CoCreateInstance.restype=c.c_long
+        ptr=c.c_void_p()
+        hr=self.ole.CoCreateInstance(c.byref(guid('56FDF344-FD6D-11d0-958A-006097C9A090')),None,1,c.byref(guid('EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF')),c.byref(ptr))
+        if hr<0 or not ptr.value: self.close(); return False
+        self.ptr=ptr
+        if self.call(3,c.c_long,())<0: self.close(); return False
+        return True
+    def call(self,index,result,types,*args):
+        import ctypes as c
+        table=c.cast(self.ptr,c.POINTER(c.POINTER(c.c_void_p))).contents
+        return c.WINFUNCTYPE(result,c.c_void_p,*types)(table[index])(self.ptr,*args)
+    def update(self,hwnd,state,value=0):
+        if sys.platform!='win32': return
+        try:
+            import ctypes as c
+            from ctypes import wintypes as w
+            key=(hwnd,state,value)
+            if key==self.last:return
+            if not self.ptr and not self.open():return
+            if self.call(10,c.c_long,(w.HWND,w.DWORD),hwnd,state)<0:return
+            if state in (2,4,8):
+                if self.call(9,c.c_long,(w.HWND,c.c_ulonglong,c.c_ulonglong),hwnd,max(0,min(1000,value)),1000)<0:return
+            self.last=key
+        except Exception:
+            self.close()
+    def close(self):
+        import ctypes as c
+        if self.ptr:
+            try:self.call(2,c.c_ulong,())
+            except Exception:pass
+            self.ptr=None
+        if self.initialized:
+            self.ole.CoUninitialize(); self.initialized=False
+        self.last=None
+
 class Graph(QWidget):
     def __init__(self):
         super().__init__(); self.values=[0]*60; self.setMinimumHeight(35); self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
@@ -32,7 +87,7 @@ class OmniLnk(QMainWindow):
                 try: shutil.copy2(legacy/name,self.data/name)
                 except OSError: pass
         self.settings=self.load('settings.json',{}); self.records=self.load('history.json',[]); self.folder=self.settings.get('folder',str(Path.home()/'Downloads')); self.dark=bool(self.settings.get('dark',False)); self.workers=max(1,min(8,int(self.settings.get('workers',2))))
-        self.mode=self.settings.get('mode','Maximum Performance'); self.priorities=self.settings.get('priorities',{}); self.events=queue.Queue(); self.cancel=threading.Event(); self.pause=threading.Event(); self.busy=False; self.testing=False; self.rows=[]; self.bench={}; self.counts={}; self.prev={}; self.total=None; self.received=0; self.smooth=None; self.dest=''; self.closing=False
+        self.mode=self.settings.get('mode','Maximum Performance'); self.priorities=self.settings.get('priorities',{}); self.taskbar=TaskbarProgress(); self.taskbar_failed=False; self.events=queue.Queue(); self.cancel=threading.Event(); self.pause=threading.Event(); self.busy=False; self.testing=False; self.rows=[]; self.bench={}; self.counts={}; self.prev={}; self.total=None; self.received=0; self.smooth=None; self.dest=''; self.closing=False
         root=QWidget(); self.setCentralWidget(root); outer=QVBoxLayout(root); outer.setContentsMargins(12,10,12,10); outer.setSpacing(8)
         header=QHBoxLayout(); logo=QLabel(); logo.setPixmap(QPixmap(str(ASSETS/'omnilnk.png')).scaled(40,40,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)); header.addWidget(logo); brand=QVBoxLayout(); brand.setSpacing(0); brand.addWidget(self.label('OmniLnk','brand')); brand.addWidget(self.label('Multiple connections. One powerful link.','muted')); header.addLayout(brand); header.addStretch(); self.themebtn=self.button('Switch theme',self.toggle_theme); header.addWidget(self.themebtn); outer.addLayout(header)
         body=QHBoxLayout(); outer.addLayout(body,1); self.sidebar=QWidget(); nav=QVBoxLayout(self.sidebar); nav.setContentsMargins(0,0,0,0); body.addWidget(self.sidebar); self.nav=[]; self.stack=QStackedWidget(); self.nav_titles=['Overview','Downloads','Networks','Settings']; self.nav_icons=['SP_ComputerIcon','SP_ArrowDown','SP_DriveNetIcon','SP_FileDialogDetailedView']; self.sidebar_open=bool(self.settings.get('sidebar_open',True)); self.sidebtn=self.button('☰',self.toggle_sidebar); nav.addWidget(self.sidebtn); self.shortcut=QShortcut(QKeySequence('Ctrl+B'),self); self.shortcut.activated.connect(self.toggle_sidebar); content=QVBoxLayout(); body.addLayout(content,1)
@@ -50,7 +105,7 @@ class OmniLnk(QMainWindow):
         foot=self.card(outer); line=QHBoxLayout(); self.status=self.label('Ready','heading'); line.addWidget(self.status,1); self.percent=self.label('0%','accent'); line.addWidget(self.percent); foot.addLayout(line); self.file=self.label('No file selected','muted'); self.file.setWordWrap(True); foot.addWidget(self.file); self.progress=QProgressBar(); self.progress.setRange(0,1000); self.progress.setTextVisible(False); foot.addWidget(self.progress)
         line=QHBoxLayout(); self.detail=self.label('0.00 MB','accent'); self.eta=self.label('Remaining: —','accent'); self.elapsed=self.label('Elapsed: 0s','muted'); line.addWidget(self.detail,1); line.addWidget(self.eta); line.addWidget(self.elapsed); foot.addLayout(line)
         line=QHBoxLayout(); self.startbtn=self.button('Start download',self.start,'primary'); self.pausebtn=self.button('Pause',self.toggle_pause); self.cancelbtn=self.button('Cancel',self.cancel_download,'danger'); line.addWidget(self.startbtn,1); line.addWidget(self.pausebtn); line.addWidget(self.cancelbtn); foot.addLayout(line)
-        self.apply_theme(); self.page(0); self.refresh(); self.update_controls(); self.fill_history(); self.timer=QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(50); self.sampler=QTimer(self); self.sampler.timeout.connect(self.sample); self.sampler.start(250)
+        self.apply_theme(); self.page(0); self.refresh(); self.update_controls(); self.fill_history(); self.timer=QTimer(self); self.timer.timeout.connect(self.poll); self.timer.timeout.connect(self.sync_taskbar); self.timer.start(50); self.sampler=QTimer(self); self.sampler.timeout.connect(self.sample); self.sampler.start(250)
     def label(self,text,role=''):
         w=QLabel(text); w.setTextFormat(Qt.TextFormat.PlainText); w.setProperty('role',role); return w
     def button(self,text,fn,role=''):
@@ -161,7 +216,7 @@ class OmniLnk(QMainWindow):
         name=os.path.basename(unquote(urlsplit(url).path)) or 'download.bin'; name=''.join(c if c not in '<>:"/\\|?*' and ord(c)>=32 else '_' for c in name)
         dest,_=QFileDialog.getSaveFileName(self,'Save download',os.path.join(self.folder,name))
         if not dest:return
-        self.dest=dest; self.busy=True; self.cancel.clear(); self.pause.clear(); self.started=self.sampletime=time.monotonic(); self.paused_at=None; self.paused_total=0; self.counts=dict.fromkeys(ips,0); self.prev=self.counts.copy(); self.total=None; self.received=0; self.smooth=None; self.graph.values=[0]*60; self.file.setText(os.path.basename(dest)); self.status.setText('Connecting…'); self.progress.setRange(0,0); self.percent.setText('—'); self.eta.setText('Remaining: calculating'); self.elapsed.setText('Elapsed: 0s'); self.detail.setText('0 MB'); self.update_controls(); self.page(0)
+        self.taskbar_failed=False; self.dest=dest; self.busy=True; self.cancel.clear(); self.pause.clear(); self.started=self.sampletime=time.monotonic(); self.paused_at=None; self.paused_total=0; self.counts=dict.fromkeys(ips,0); self.prev=self.counts.copy(); self.total=None; self.received=0; self.smooth=None; self.graph.values=[0]*60; self.file.setText(os.path.basename(dest)); self.status.setText('Connecting…'); self.progress.setRange(0,0); self.percent.setText('—'); self.eta.setText('Remaining: calculating'); self.elapsed.setText('Elapsed: 0s'); self.detail.setText('0 MB'); self.update_controls(); self.page(0)
         def work():
             try:download(url,dest,ips,self.cancel,lambda *a:self.events.put(('progress',*a)),self.pause,self.workers,weights); self.events.put(('done',))
             except Exception as e:self.events.put(('error',type(e).__name__))
@@ -188,7 +243,7 @@ class OmniLnk(QMainWindow):
                 if pct is not None:self.progress.setValue(round(pct*10))
                 self.percent.setText(f'{pct:.1f}%' if pct is not None else '—'); self.detail.setText(f'{self.received/1e6:.2f} MB'+(f' / {self.total/1e6:.2f} MB' if self.total is not None else '')); self.file.setText(os.path.basename(self.dest)+(f' · {self.total/1e6:.1f} MB' if self.total is not None else ' · size unknown'))
             elif k in ('done','error'):
-                self.sample(); self.busy=False; self.pause.clear(); self.pausebtn.setText('Pause'); state='Completed' if k=='done' else 'Cancelled' if self.cancel.is_set() else 'Failed'; self.status.setText(state if k=='done' or state=='Cancelled' else 'Failed · '+e[1]); self.eta.setText('Remaining: —'); self.progress.setRange(0,1000)
+                self.sample(); self.busy=False; self.pause.clear(); self.pausebtn.setText('Pause'); state='Completed' if k=='done' else 'Cancelled' if self.cancel.is_set() else 'Failed'; self.taskbar_failed=state=='Failed'; self.status.setText(state if k=='done' or state=='Cancelled' else 'Failed · '+e[1]); self.eta.setText('Remaining: —'); self.progress.setRange(0,1000)
                 if k=='done':self.progress.setValue(1000); self.percent.setText('100%')
                 self.records.insert(0,dict(file=os.path.basename(self.dest),path=self.dest,status=state,date=time.strftime('%Y-%m-%d %H:%M'),bytes=self.received)); self.save('history.json',self.records); self.fill_history(); self.live({}); self.update_controls()
                 if self.closing:self.close()
@@ -206,11 +261,17 @@ class OmniLnk(QMainWindow):
         elif not rate:eta='Waiting'; self.smooth=None
         else:self.smooth=rate if self.smooth is None else .35*rate+.65*self.smooth; eta=duration((self.total-self.received)/self.smooth)
         self.eta.setText('Remaining: '+eta)
+    def sync_taskbar(self):
+        if sys.platform!='win32' or not self.isVisible():return
+        value=round(min(1,max(0,self.received/max(1,self.total)))*1000) if self.total is not None else 0
+        state=(8 if self.pause.is_set() else 1 if self.total is None else 2) if self.busy else 4 if self.taskbar_failed else 0
+        self.taskbar.update(int(self.winId()),state,value if state in (2,4,8) else 0)
     def closeEvent(self,e):
         if self.busy:
             e.ignore()
             if QMessageBox.question(self,'OmniLnk','Cancel active download and close?')==QMessageBox.StandardButton.Yes:self.closing=True; self.cancel_download()
-        else:e.accept()
+        else:
+            self.taskbar.update(int(self.winId()),0); self.taskbar.close(); e.accept()
 
 if __name__=='__main__':
     if sys.platform=='win32':
