@@ -39,12 +39,18 @@ def buffer_limit(workers, available):
     return max(65536,min(4194304,available//max(1,workers)//32))
 
 def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
-             buffer=262144,chunk=2*1024*1024,retries=3, adaptive=True, on_sample=None, interfaces=()):
+             buffer=262144,chunk=2*1024*1024,retries=3, adaptive=True, on_sample=None, interfaces=(), cancel=None, pause=None):
     if not 1<=workers<=max_workers<=32 or not 65536<=buffer<=4194304 or chunk<65536 or not 0<=retries<=10:
         raise ValueError("Invalid configuration")
     interfaces=tuple(interfaces)
     if len({i.index for i in interfaces})!=len(interfaces): raise ValueError('Duplicate interface')
     if len(interfaces)>workers: raise ValueError('More interfaces than workers')
+    def checkpoint():
+        while pause is not None and pause.is_set():
+            if cancel is not None and cancel.is_set(): raise InterruptedError('Cancelled')
+            time.sleep(.1)
+        if cancel is not None and cancel.is_set(): raise InterruptedError('Cancelled')
+    checkpoint()
     started=time.monotonic()
     with (bound_probe(url,interfaces[0]) if interfaces else request(url,0,0)) as r:
         m=re.fullmatch(r"bytes 0-0/([1-9][0-9]*)",r.headers.get("Content-Range",""))
@@ -84,18 +90,20 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
         path.touch()
         def transfer(a,b,interface):
             for attempt in range(retries+1):
+                checkpoint()
                 conn=connection(interface)
                 try:
                     headers={"Range":f"bytes={a}-{b}","Accept-Encoding":"identity"}
                     if etag: headers["If-Match"]=etag
                     conn.request("GET",(u.path or "/")+("?" + u.query if u.query else ""),headers=headers)
                     with conn.getresponse() as r:
-                        if r.status in (408,429,500,502,503,504): raise ConnectionError("Transient HTTP status")
+                        if r.status in (408,429,500,502,503,504): raise ConnectionError(f"Transient HTTP status {r.status}")
                         validate(r,a,b,total,etag)
                         with path.open("r+b",buffering=0) as out:
                             out.seek(a)
                             remaining=b-a+1
                             while remaining:
+                                checkpoint()
                                 data=r.read(min(live_buffer,remaining))
                                 if not data: raise http.IncompleteRead(b"",remaining)
                                 view=memoryview(data)
@@ -128,6 +136,7 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                 previous_workers=workers
                 cooldown=0
                 while cursor<total or pending:
+                    checkpoint()
                     while cursor<total and len(pending)<workers:
                         # Keep enough ranges available for the tail.
                         size=min(chunk,max(65536,(total-cursor+workers-1)//workers))
@@ -148,7 +157,7 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                         speed=(current-last)/elapsed
                         history.append((workers,chunk,speed,live_buffer))
                         if on_sample:
-                            on_sample(dict(bytes=current,bytes_per_second=speed,workers=workers,buffer=live_buffer,available_ram=available_memory(),adapter_bytes=dict(adapter_bytes)))
+                            on_sample(dict(total=total,bytes=current,bytes_per_second=speed,workers=workers,buffer=live_buffer,available_ram=available_memory(),adapter_bytes=dict(adapter_bytes)))
                         if adaptive and cursor<total and trial:
                             if speed<previous*1.05: workers=previous_workers
                             trial=False
@@ -173,5 +182,6 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
             digest=hashlib.file_digest(out,"sha256").hexdigest()
             if expected_sha256 and digest!=expected_sha256.lower(): raise IOError("SHA-256 mismatch")
             os.fsync(out.fileno())
+        checkpoint()
         os.replace(path,target)
     return {"bytes":total,"seconds":time.monotonic()-started,"sha256":digest,"history":history,"adapter_bytes":adapter_bytes}
