@@ -16,6 +16,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Location','/file')
             self.end_headers()
             return
+        if self.path=='/retry' and not self.headers.get('Range'):
+            self.server.full_attempts+=1
+            if self.server.full_attempts==1:
+                self.send_error(503)
+                return
         self.send_response(200)
         self.send_header('Content-Length',str(len(DATA)))
         self.end_headers()
@@ -25,6 +30,7 @@ class Handler(BaseHTTPRequestHandler):
 class CompatibilityTests(unittest.TestCase):
     def test_redirect_and_fallback(self):
         server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        server.full_attempts=0
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         try:
@@ -38,6 +44,9 @@ class CompatibilityTests(unittest.TestCase):
                     download(url,target,'0'*64)
                 self.assertEqual(target.read_bytes(),DATA)
                 self.assertEqual(list(Path(d).iterdir()),[target])
+                result=download(url.replace('/redirect','/retry'),target,hashlib.sha256(DATA).hexdigest(),retries=1)
+                self.assertEqual(server.full_attempts,2)
+                self.assertEqual(target.read_bytes(),DATA)
         finally:
             server.shutdown()
             server.server_close()
