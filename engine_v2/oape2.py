@@ -59,15 +59,16 @@ def bound_probe(url, interface, ranged=True, hops=0):
     finally: conn.close()
 from engine_v2.parallel import request, validate
 
-def single_stream(url,destination,expected,interfaces,checkpoint,on_sample,started):
+def single_stream(url,destination,expected,interfaces,checkpoint,on_sample,started,retries=3):
     target=Path(destination)
     errors=[]
-    for interface in interfaces or (None,):
+    for attempt, interface in ((a,i) for a in range(retries+1) for i in (interfaces or (None,))):
         checkpoint()
         try:
             with tempfile.TemporaryDirectory(dir=target.parent) as d:
                 path=Path(d)/'partial'
                 with bound_probe(url,interface,False) as r:
+                    if r.status in (408,429,500,502,503,504): raise RetryableHTTP(r.status,r.headers.get('Retry-After'))
                     if r.status!=200: raise ConnectionError(f'HTTP {r.status}: full download rejected')
                     if r.headers.get('Content-Encoding','identity').lower()!='identity': raise IOError('Unexpected content encoding')
                     length=r.headers.get('Content-Length')
@@ -75,6 +76,7 @@ def single_stream(url,destination,expected,interfaces,checkpoint,on_sample,start
                     if total is None and not r.chunked and not expected: raise IOError('Unverifiable response length')
                     digest=hashlib.sha256()
                     count=0
+                    if on_sample: on_sample(dict(total=total or 0,bytes=0,bytes_per_second=0,workers=1,buffer=262144,available_ram=available_memory(),adapter_bytes={}))
                     last=0
                     window=time.monotonic()
                     with path.open('wb') as out:
@@ -101,6 +103,11 @@ def single_stream(url,destination,expected,interfaces,checkpoint,on_sample,start
         except InterruptedError: raise
         except (OSError,http.HTTPException) as exc:
             errors.append(f'{interface.name if interface else "Default route"}: {exc}')
+            if attempt<retries:
+                deadline=time.monotonic()+max(getattr(exc,'delay',0),min(5,.25*2**attempt))
+                while time.monotonic()<deadline:
+                    checkpoint()
+                    time.sleep(min(.1,max(0,deadline-time.monotonic())))
     raise ConnectionError('; '.join(errors))
 
 def available_memory():
@@ -133,13 +140,13 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
         m=re.fullmatch(r"bytes 0-0/([1-9][0-9]*)",r.headers.get("Content-Range",""))
         if not m:
             if r.status not in (200,416): raise IOError(f'HTTP {r.status}: invalid range response')
-            return single_stream(r.geturl(),destination,expected_sha256,interfaces,checkpoint,on_sample,started)
+            return single_stream(r.geturl(),destination,expected_sha256,interfaces,checkpoint,on_sample,started,retries)
 
         total=int(m[1])
         etag=r.headers.get("ETag")
         if not etag or not re.fullmatch(r'"[^"]*"',etag): etag=None
         if not etag and not expected_sha256:
-            return single_stream(r.geturl(),destination,expected_sha256,interfaces,checkpoint,on_sample,started)
+            return single_stream(r.geturl(),destination,expected_sha256,interfaces,checkpoint,on_sample,started,retries)
         validate(r,0,0,total,etag)
         if len(r.read(2))!=1: raise IOError("Invalid probe")
         u=urlsplit(r.geturl())
