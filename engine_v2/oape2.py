@@ -21,27 +21,39 @@ class RetryableHTTP(ConnectionError):
 
 @contextmanager
 def probe_available(url, interfaces):
-    errors = []
-    for interface in interfaces:
-        with __import__('contextlib').ExitStack() as stack:
-            try:
-                response = stack.enter_context(bound_probe(url, interface))
-                if response.status not in (200,206,416):
+    # Each probe owns its connection; only immutable metadata crosses threads.
+    def check(interface):
+        for ranged in (True, False):
+            with bound_probe(url, interface, ranged) as response:
+                if response.status in (200,206,416):
+                    if response.status == 206:
+                        m=re.fullmatch(r"bytes 0-0/([1-9][0-9]*)",response.headers.get("Content-Range",""))
+                        if not m: raise IOError("Invalid probe range")
+                        validate(response,0,0,int(m[1]),None)
+                        if len(response.read(2))!=1: raise IOError("Invalid probe body")
+                    return interface,response.status
+                if response.status not in (400,405,501):
                     raise ConnectionError(f'HTTP {response.status}')
-                if response.status in (408,429,500,502,503,504):
-                    raise RetryableHTTP(response.status)
-            except (OSError, http.HTTPException) as exc:
-                errors.append(f'{interface.name}: {exc}')
-                continue
-            yield response
-            return
-    raise ConnectionError('No selected adapter could probe: ' + '; '.join(errors))
+        raise ConnectionError("Probe rejected")
+    errors=[]
+    healthy=[]
+    with ThreadPoolExecutor(max_workers=len(interfaces)) as pool:
+        futures={pool.submit(check,i):i for i in interfaces}
+        for f,i in futures.items():
+            try: healthy.append(f.result())
+            except (OSError,http.HTTPException) as exc: errors.append(f'{i.name}: {exc}')
+    if not healthy: raise ConnectionError('No selected adapter could probe: '+'; '.join(errors))
+    healthy.sort(key=lambda item:item[1]!=206)
+    interface,status=healthy[0]
+    with bound_probe(url,interface,status!=200) as response:
+        response.healthy_interfaces=tuple(i for i,s in healthy if s==206)
+        yield response
 
 @contextmanager
 def bound_probe(url, interface, ranged=True, hops=0):
     u=urlsplit(url)
     if u.scheme not in ('http','https'): raise ValueError('Invalid scheme')
-    conn=(http.HTTPSConnection if u.scheme=='https' else http.HTTPConnection)(u.hostname,u.port,timeout=30)
+    conn=(http.HTTPSConnection if u.scheme=='https' else http.HTTPConnection)(u.hostname,u.port,timeout=10)
     if interface is not None: conn._create_connection=interface.connect
     try:
         conn.request('GET',(u.path or '/')+('?' + u.query if u.query else ''),headers=({'Range':'bytes=0-0','Accept-Encoding':'identity'} if ranged else {'Accept-Encoding':'identity'}))
@@ -149,8 +161,10 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
             return single_stream(r.geturl(),destination,expected_sha256,interfaces,checkpoint,on_sample,started,retries)
         validate(r,0,0,total,etag)
         if len(r.read(2))!=1: raise IOError("Invalid probe")
+        interfaces=getattr(r,'healthy_interfaces',interfaces)
         u=urlsplit(r.geturl())
     if u.scheme not in ("http","https"): raise ValueError("Invalid scheme")
+    if adaptive: workers=min(workers,max(2,2*len(interfaces)))
     local=threading.local()
     connections=[]
     lock=threading.Lock()
@@ -168,7 +182,7 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
         if not hasattr(local,'pool'): local.pool={}
         if interface not in local.pool:
             cls=http.HTTPSConnection if u.scheme=="https" else http.HTTPConnection
-            conn=cls(u.hostname,u.port,timeout=30)
+            conn=cls(u.hostname,u.port,timeout=10)
             if interface is not None: conn._create_connection=interface.connect
             local.pool[interface]=conn
             with lock: connections.append(conn)
@@ -205,10 +219,14 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                                     if interface is not None: adapter_bytes[interface.name]+=len(data)
                             if r.read(1): raise IOError("Oversized range")
                     return b-a+1
-                except (ConnectionError,TimeoutError,http.IncompleteRead,http.RemoteDisconnected,http.CannotSendRequest,http.ResponseNotReady,socket.gaierror,ssl.SSLEOFError) as exc:
+                except (OSError,http.HTTPException) as exc:
+                    if isinstance(exc,InterruptedError): raise
                     conn.close()
                     if attempt==retries: raise ConnectionError(f'{interface.name if interface else "Default route"}: range {a}-{b}: {exc}') from exc
-                    time.sleep(max(getattr(exc,'delay',0),min(5,.25*2**attempt)))
+                    deadline=time.monotonic()+max(getattr(exc,'delay',0),min(5,.25*2**attempt))
+                    while time.monotonic()<deadline:
+                        checkpoint()
+                        time.sleep(.1)
                 except BaseException:
                     conn.close()
                     raise
@@ -216,6 +234,9 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
             with ThreadPoolExecutor(max_workers=max_workers) as pool:
                 pending=set()
                 assigned={}
+                retry_ranges=[]
+                blocked={}
+                failures={}
                 active={i:0 for i in interfaces or (None,)}
                 window=time.monotonic()
                 last=0
@@ -223,22 +244,40 @@ def download(url,destination,expected_sha256=None,workers=16,max_workers=16,
                 trial=False
                 previous_workers=workers
                 cooldown=0
-                while cursor<total or pending:
+                while cursor<total or pending or retry_ranges:
                     checkpoint()
-                    while cursor<total and len(pending)<workers:
+                    while (cursor<total or retry_ranges) and len(pending)<workers:
+                        eligible=[i for i in active if blocked.get(i,0)<=time.monotonic()]
+                        if not eligible: break
                         # Keep enough ranges available for the tail.
                         size=min(chunk,max(65536,(total-cursor+workers-1)//workers))
                         end=min(total,cursor+size)
-                        interface=min(active,key=active.get)
-                        f=pool.submit(transfer,cursor,end-1,interface)
+                        if retry_ranges:
+                            a,b=retry_ranges.pop(0)
+                        else:
+                            a,b=cursor,end-1
+                            cursor=end
+                        interface=min(eligible,key=active.get)
+                        f=pool.submit(transfer,a,b,interface)
                         pending.add(f)
-                        assigned[f]=interface
+                        assigned[f]=(interface,a,b)
                         active[interface]+=1
-                        cursor=end
+                    if not pending:
+                        time.sleep(.1)
+                        continue
                     finished,pending=wait(pending,timeout=max(0.01,2-(time.monotonic()-window)),return_when=FIRST_COMPLETED)
                     for f in finished:
-                        active[assigned.pop(f)]-=1
-                        done+=f.result()
+                        interface,a,b=assigned.pop(f)
+                        active[interface]-=1
+                        try: done+=f.result()
+                        except ConnectionError:
+                            failures[a]=failures.get(a,0)+1
+                            if failures[a]>max(1,len(active)): raise
+                            blocked[interface]=time.monotonic()+5
+                            workers=max(1,workers//2)
+                            trial=False
+                            cooldown=3
+                            retry_ranges.append((a,b))
                     elapsed=time.monotonic()-window
                     if elapsed>=2:
                         current=transferred()
